@@ -20,7 +20,24 @@ class ProfileSetupViewModel(
     val uiState: StateFlow<ProfileSetupUiState> = _uiState.asStateFlow()
 
     init {
+        val cachedPhone = SessionManager.getPhone() ?: ""
+        val cachedAddress = SessionManager.getAddress() ?: ""
+        val cachedName = SessionManager.getUserName()
+        val cachedEmail = SessionManager.getUserEmail()
+        val cachedDob = SessionManager.getDateOfBirth()
+        val cachedGender = SessionManager.getGender()
+        val cachedBloodGroup = SessionManager.getBloodGroup()
+        val cachedPhoto = SessionManager.getPhotoUrl()
+
         _uiState.value = _uiState.value.copy(
+            fullName = cachedName,
+            email = cachedEmail,
+            phone = cachedPhone,
+            dateOfBirth = cachedDob,
+            gender = cachedGender,
+            bloodGroup = cachedBloodGroup,
+            address = cachedAddress,
+            profilePhotoUrl = cachedPhoto,
             reminderSummary = SessionManager.getReminderSummary(),
             medicationReminders = SessionManager.getReminderMedication(),
             appointmentReminders = SessionManager.getReminderAppointments(),
@@ -108,11 +125,11 @@ class ProfileSetupViewModel(
                     onSuccess = { profile ->
                         val userName = profile.fullName.ifBlank { SessionManager.getUserName() }
                         val userEmail = profile.email.ifBlank { SessionManager.getUserEmail() }
-                        val userPhone = profile.phone ?: SessionManager.getPhone() ?: ""
+                        val userPhone = if (!profile.phone.isNullOrBlank()) profile.phone else (SessionManager.getPhone() ?: _uiState.value.phone)
                         val userDob = profile.dateOfBirth.ifBlank { SessionManager.getDateOfBirth() }
                         val userGender = profile.gender ?: SessionManager.getGender()
                         val userBloodGroup = profile.bloodGroup.ifBlank { SessionManager.getBloodGroup() }
-                        val userAddress = profile.address ?: SessionManager.getAddress() ?: ""
+                        val userAddress = if (!profile.address.isNullOrBlank()) profile.address else (SessionManager.getAddress() ?: _uiState.value.address)
                         val userPhoto = profile.photoUrl ?: profile.profilePhoto ?: SessionManager.getPhotoUrl()
 
                         _uiState.value = _uiState.value.copy(
@@ -218,11 +235,13 @@ class ProfileSetupViewModel(
             )
 
             repository.savePatientProfile(updatedProfile).collect { result ->
-                result.onSuccess {
+                result.onSuccess { saved ->
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         isSavedSuccess = true,
-                        successMessage = "Profile details saved successfully"
+                        successMessage = "Profile details saved successfully",
+                        phone = saved.phone ?: _uiState.value.phone,
+                        address = saved.address ?: _uiState.value.address
                     )
                     loadProfileData()
                 }.onFailure { err ->
