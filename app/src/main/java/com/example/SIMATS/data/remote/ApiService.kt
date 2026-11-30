@@ -14,6 +14,9 @@ import com.example.SIMATS.data.model.BloodPressureData
 import com.example.SIMATS.data.model.ChatMessage
 import com.example.SIMATS.data.model.DoctorAccountItem
 import com.example.SIMATS.data.model.DoctorAdviceData
+import com.example.SIMATS.data.model.DoctorPatientConversationData
+import com.example.SIMATS.data.model.DoctorPatientMessageItem
+import com.example.SIMATS.data.model.DoctorInboxData
 import com.example.SIMATS.data.model.DoctorAvailabilityResponseData
 import com.example.SIMATS.data.model.DoctorDashboardData
 import com.example.SIMATS.data.model.DoctorPatientSummaryData
@@ -339,6 +342,29 @@ interface ApiService {
         @Part image: MultipartBody.Part
     ): DataResponse<com.example.SIMATS.data.model.SendChatMessageData>
 
+    @Multipart
+    @POST("ai/chat.php")
+    suspend fun sendChatMessageWithAudio(
+        @Part("message") message: RequestBody,
+        @Part("conversation_id") conversationId: RequestBody?,
+        @Part audio: MultipartBody.Part
+    ): DataResponse<com.example.SIMATS.data.model.SendChatMessageData>
+
+    @Multipart
+    @POST("ai/chat.php")
+    suspend fun sendChatMessageWithMedia(
+        @Part("message") message: RequestBody,
+        @Part("conversation_id") conversationId: RequestBody?,
+        @Part image: MultipartBody.Part?,
+        @Part audio: MultipartBody.Part?
+    ): DataResponse<com.example.SIMATS.data.model.SendChatMessageData>
+
+    @Multipart
+    @POST("ai/transcribe.php")
+    suspend fun transcribeAudio(
+        @Part audio: MultipartBody.Part
+    ): DataResponse<com.example.SIMATS.data.model.TranscribeResponseData>
+
     // -------------------------------------------------------------------------
     // Doctor Portal
     // -------------------------------------------------------------------------
@@ -397,6 +423,51 @@ interface ApiService {
 
     @GET("patient/advice_fetch.php")
     suspend fun getPatientAdvice(): DataResponse<List<PatientAdviceItem>>
+
+    // -------------------------------------------------------------------------
+    // Doctor & Patient Two-Way Messaging
+    // -------------------------------------------------------------------------
+    @GET("messages/conversation.php")
+    suspend fun getDoctorPatientConversation(
+        @Query("patient_id") patientId: Int? = null,
+        @Query("doctor_id") doctorId: Int? = null
+    ): DataResponse<DoctorPatientConversationData>
+
+    @FormUrlEncoded
+    @POST("messages/send.php")
+    suspend fun sendDoctorPatientMessage(
+        @Field("message_text") messageText: String,
+        @Field("subject") subject: String? = null,
+        @Field("patient_id") patientId: Int? = null,
+        @Field("doctor_id") doctorId: Int? = null,
+        @Field("reply_to_id") replyToId: Int? = null,
+        @Field("reply_to_text") replyToText: String? = null,
+        @Field("reply_to_sender") replyToSender: String? = null,
+        @Field("save_copy") saveCopy: Int? = null
+    ): DataResponse<DoctorPatientMessageItem>
+
+    @Multipart
+    @POST("messages/send.php")
+    suspend fun sendDoctorPatientMessageWithAttachment(
+        @Part("message_text") messageText: RequestBody?,
+        @Part("subject") subject: RequestBody?,
+        @Part("patient_id") patientId: RequestBody?,
+        @Part("doctor_id") doctorId: RequestBody?,
+        @Part("reply_to_id") replyToId: RequestBody? = null,
+        @Part("reply_to_text") replyToText: RequestBody? = null,
+        @Part("reply_to_sender") replyToSender: RequestBody? = null,
+        @Part("save_copy") saveCopy: RequestBody? = null,
+        @Part file: MultipartBody.Part
+    ): DataResponse<DoctorPatientMessageItem>
+
+    @GET("messages/doctor_inbox.php")
+    suspend fun getDoctorInbox(): DataResponse<DoctorInboxData>
+
+    @Streaming
+    @GET("messages/download_attachment.php")
+    suspend fun downloadMessageAttachment(
+        @Query("id") messageId: Int
+    ): Response<ResponseBody>
 
     @GET("doctor/availability.php")
     suspend fun getDoctorAvailability(): DataResponse<DoctorAvailabilityResponseData>

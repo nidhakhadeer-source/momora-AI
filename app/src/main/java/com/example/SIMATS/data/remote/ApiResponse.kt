@@ -31,7 +31,13 @@ data class LoginUserData(
     val patient_code: String? = null,
     val doctor_name: String? = null,
     val specialty: String? = null,
-    val clinic: String? = null
+    val clinic: String? = null,
+    val phone: String? = null,
+    val address: String? = null,
+    val gender: String? = null,
+    val date_of_birth: String? = null,
+    val blood_group: String? = null,
+    val profile_photo: String? = null
 )
 
 data class SignUpResponse(
