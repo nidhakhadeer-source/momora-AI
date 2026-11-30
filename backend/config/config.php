@@ -6,13 +6,33 @@
 // Headers & CORS
 require_once __DIR__ . '/env.php';
 
+// Consistent Canonical Timezone: UTC for all backend calculations and timestamps
+date_default_timezone_set('UTC');
+
+// Ensure PHP errors are never rendered as raw HTML in API responses
+ini_set('display_errors', '0');
+error_reporting(E_ALL);
+
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
 
+// Global exception handler ensuring all uncaught exceptions output valid JSON
+set_exception_handler(function ($e) {
+    if (!headers_sent()) {
+        header('Content-Type: application/json; charset=utf-8');
+        http_response_code(500);
+    }
+    echo json_encode([
+        'success' => false,
+        'message' => $e->getMessage()
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+});
+
 // Handle preflight requests
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
     exit;
 }
@@ -34,6 +54,7 @@ try {
             PDO::ATTR_EMULATE_PREPARES => false
         ]
     );
+    $pdo->exec("SET time_zone = '+00:00'");
 } catch (PDOException $e) {
     http_response_code(500);
     echo json_encode([
@@ -174,4 +195,47 @@ function generateUserToken($pdo, $userId, $deviceInfo = 'Android Device') {
         'token' => $token,
         'expires_at' => $expiresAt
     ];
+}
+
+/**
+ * Global authentication helper matching require_auth signature
+ */
+function require_auth($requiredRole = null) {
+    global $pdo;
+    return authenticateUser($pdo, $requiredRole);
+}
+
+/**
+ * Global helper to compute gestational age string e.g. "28w 3d"
+ */
+function computeGestationalAge($lmp = null, $edd = null, $weeks = null, $days = null) {
+    if ($weeks !== null && (int)$weeks > 0) {
+        $d = ($days !== null && (int)$days >= 0) ? (int)$days : 0;
+        return "{$weeks}w {$d}d";
+    }
+    if (!empty($lmp)) {
+        $lmpTime = strtotime($lmp);
+        if ($lmpTime !== false && $lmpTime <= time()) {
+            $diffDays = (int)floor((time() - $lmpTime) / 86400);
+            $w = (int)floor($diffDays / 7);
+            $d = $diffDays % 7;
+            if ($w >= 1 && $w <= 42) {
+                return "{$w}w {$d}d";
+            }
+        }
+    }
+    if (!empty($edd)) {
+        $eddTime = strtotime($edd);
+        if ($eddTime !== false) {
+            $totalDays = 280; // 40 weeks
+            $daysLeft = (int)floor(($eddTime - time()) / 86400);
+            $gestDays = $totalDays - $daysLeft;
+            if ($gestDays >= 0 && $gestDays <= 300) {
+                $w = (int)floor($gestDays / 7);
+                $d = $gestDays % 7;
+                return "{$w}w {$d}d";
+            }
+        }
+    }
+    return '';
 }
