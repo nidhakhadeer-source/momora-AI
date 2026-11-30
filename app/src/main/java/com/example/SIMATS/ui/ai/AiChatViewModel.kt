@@ -1,19 +1,27 @@
 package com.example.SIMATS.ui.ai
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.SIMATS.data.model.ChatMessage
 import com.example.SIMATS.data.model.MessageSender
+import com.example.SIMATS.data.remote.RetrofitClient
 import com.example.SIMATS.data.repository.AiChatRepository
 import com.example.SIMATS.data.repository.AiChatRepositoryImpl
+import com.example.SIMATS.ui.components.MessageTimestampUtils
+import com.example.SIMATS.ui.patientadvice.AudioPlayer
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 class AiChatViewModel(
@@ -22,6 +30,11 @@ class AiChatViewModel(
 
     private val _uiState = MutableStateFlow(AiChatUiState())
     val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
+
+    private var audioRecorder: WavAudioRecorder? = null
+    private val audioPlayer = AudioPlayer()
+    private var recordingTimerJob: Job? = null
+    private var currentRecordingFile: File? = null
 
     init {
         loadInitialMessages()
@@ -54,7 +67,7 @@ class AiChatViewModel(
             AiChatUiEvent.OnBackClicked -> {}
             AiChatUiEvent.OnNotificationClicked -> {}
 
-            // ChatGPT-Style features
+            // Conversation Management
             AiChatUiEvent.OnNewChatClicked -> {
                 val newConvId = generateConversationId()
                 _uiState.value = _uiState.value.copy(
@@ -98,6 +111,8 @@ class AiChatViewModel(
             AiChatUiEvent.OnDismissClearDialog -> {
                 _uiState.value = _uiState.value.copy(showClearConfirmDialog = false)
             }
+
+            // Image Attachment
             is AiChatUiEvent.OnImageSelected -> {
                 _uiState.value = _uiState.value.copy(
                     selectedImageUri = event.uri,
@@ -115,6 +130,199 @@ class AiChatViewModel(
                     selectedImageName = null
                 )
             }
+
+            // Voice Note Events
+            is AiChatUiEvent.OnStartRecording -> {
+                startRecording(event.context)
+            }
+            AiChatUiEvent.OnStopRecording -> {
+                stopRecording()
+            }
+            AiChatUiEvent.OnCancelRecording -> {
+                cancelRecording()
+            }
+            AiChatUiEvent.OnTogglePlayAudioPreview -> {
+                togglePlayAudioPreview()
+            }
+            is AiChatUiEvent.OnTogglePlayMessageAudio -> {
+                togglePlayMessageAudio(event.message)
+            }
+            AiChatUiEvent.OnRemoveAudioClicked -> {
+                removeAudioPreview()
+            }
+        }
+    }
+
+    private fun startRecording(context: Context) {
+        audioPlayer.stop()
+        _uiState.value = _uiState.value.copy(
+            isPlayingAudioPreview = false,
+            playingMessageId = null
+        )
+
+        val outputFile = File(context.cacheDir, "voice_ai_${System.currentTimeMillis()}.wav")
+        currentRecordingFile = outputFile
+        audioRecorder = WavAudioRecorder(context)
+
+        val result = audioRecorder?.start(outputFile)
+        if (result?.isSuccess == true) {
+            _uiState.value = _uiState.value.copy(
+                isRecordingAudio = true,
+                recordingDurationSeconds = 0,
+                recordedAudioFile = null,
+                recordedAudioDurationMs = 0L,
+                errorMessage = null
+            )
+            recordingTimerJob?.cancel()
+            recordingTimerJob = viewModelScope.launch {
+                var seconds = 0
+                while (_uiState.value.isRecordingAudio) {
+                    delay(1000)
+                    seconds++
+                    _uiState.value = _uiState.value.copy(recordingDurationSeconds = seconds)
+                }
+            }
+        } else {
+            _uiState.value = _uiState.value.copy(
+                isRecordingAudio = false,
+                errorMessage = "Could not initialize microphone recording"
+            )
+        }
+    }
+
+    private fun stopRecording() {
+        recordingTimerJob?.cancel()
+        recordingTimerJob = null
+        val duration = audioRecorder?.stop() ?: 0L
+        val recordedFile = currentRecordingFile
+
+        if (recordedFile != null && recordedFile.exists() && recordedFile.length() > 0) {
+            _uiState.value = _uiState.value.copy(
+                isRecordingAudio = false,
+                recordedAudioFile = recordedFile,
+                recordedAudioDurationMs = duration,
+                isTranscribingAudio = true
+            )
+
+            // Local Speech-To-Text Transcription via FastAPI
+            viewModelScope.launch {
+                repository.transcribeAudio(recordedFile).collect { result ->
+                    result.onSuccess { transcribeData ->
+                        val text = transcribeData.text?.trim()
+                        if (!text.isNullOrBlank()) {
+                            // Populate recognized transcript into input for user review/correction
+                            _uiState.value = _uiState.value.copy(
+                                inputQuery = text,
+                                isTranscribingAudio = false
+                            )
+                        } else {
+                            _uiState.value = _uiState.value.copy(isTranscribingAudio = false)
+                        }
+                    }.onFailure {
+                        _uiState.value = _uiState.value.copy(isTranscribingAudio = false)
+                    }
+                }
+            }
+        } else {
+            _uiState.value = _uiState.value.copy(
+                isRecordingAudio = false,
+                recordedAudioFile = null,
+                recordedAudioDurationMs = 0L,
+                errorMessage = "No audio recorded"
+            )
+        }
+    }
+
+    private fun cancelRecording() {
+        recordingTimerJob?.cancel()
+        recordingTimerJob = null
+        audioRecorder?.cancel()
+        currentRecordingFile?.let { if (it.exists()) it.delete() }
+        currentRecordingFile = null
+        _uiState.value = _uiState.value.copy(
+            isRecordingAudio = false,
+            recordingDurationSeconds = 0
+        )
+    }
+
+    private fun togglePlayAudioPreview() {
+        val file = _uiState.value.recordedAudioFile ?: return
+        if (_uiState.value.isPlayingAudioPreview) {
+            audioPlayer.stop()
+            _uiState.value = _uiState.value.copy(isPlayingAudioPreview = false)
+        } else {
+            _uiState.value = _uiState.value.copy(isPlayingAudioPreview = true)
+            audioPlayer.play(
+                uriOrPath = file.absolutePath,
+                onCompletion = {
+                    _uiState.value = _uiState.value.copy(isPlayingAudioPreview = false)
+                },
+                onError = {
+                    _uiState.value = _uiState.value.copy(isPlayingAudioPreview = false)
+                }
+            )
+        }
+    }
+
+    private fun togglePlayMessageAudio(message: ChatMessage) {
+        if (_uiState.value.playingMessageId == message.id) {
+            audioPlayer.stop()
+            _uiState.value = _uiState.value.copy(playingMessageId = null)
+        } else {
+            val audioUrl = message.audioUrl
+            if (audioUrl.isNullOrBlank()) return
+            val resolvedUrl = resolveAudioUrl(audioUrl)
+
+            _uiState.value = _uiState.value.copy(
+                playingMessageId = message.id,
+                isPlayingAudioPreview = false
+            )
+            audioPlayer.play(
+                uriOrPath = resolvedUrl,
+                onCompletion = {
+                    _uiState.value = _uiState.value.copy(playingMessageId = null)
+                },
+                onError = {
+                    _uiState.value = _uiState.value.copy(
+                        playingMessageId = null,
+                        errorMessage = "Audio playback failed"
+                    )
+                }
+            )
+        }
+    }
+
+    private fun removeAudioPreview() {
+        if (_uiState.value.isPlayingAudioPreview) {
+            audioPlayer.stop()
+        }
+        currentRecordingFile?.let { if (it.exists()) it.delete() }
+        currentRecordingFile = null
+        _uiState.value = _uiState.value.copy(
+            recordedAudioFile = null,
+            recordedAudioDurationMs = 0L,
+            isPlayingAudioPreview = false,
+            isTranscribingAudio = false
+        )
+    }
+
+    private fun resolveAudioUrl(urlOrPath: String?): String {
+        if (urlOrPath.isNullOrBlank()) return ""
+        if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://") ||
+            urlOrPath.startsWith("content://") || urlOrPath.startsWith("file://")
+        ) {
+            return urlOrPath
+        }
+        val localFile = File(urlOrPath)
+        if (localFile.exists()) {
+            return localFile.absolutePath
+        }
+        val base = RetrofitClient.BASE_URL.trimEnd('/')
+        val clean = urlOrPath.trimStart('/')
+        return if (clean.startsWith("momora-AI/")) {
+            base.substringBeforeLast("momora-AI") + clean
+        } else {
+            "$base/$clean"
         }
     }
 
@@ -132,7 +340,7 @@ class AiChatViewModel(
                         sessions = sessions,
                         currentConversationId = initialConvId,
                         selectedSessionId = null,
-                        messages = emptyList(), // Fresh chat on opening
+                        messages = emptyList(), // Clean canvas on screen open
                         isLoading = false,
                         errorMessage = null
                     )
@@ -152,23 +360,44 @@ class AiChatViewModel(
         val attachedBytes = _uiState.value.selectedImageBytes
         val attachedMime = _uiState.value.selectedImageMimeType
         val attachedName = _uiState.value.selectedImageName
+        val attachedAudioFile = _uiState.value.recordedAudioFile
 
-        if ((trimmed.isBlank() && attachedBytes == null) || _uiState.value.isLoading) return
+        if ((trimmed.isBlank() && attachedBytes == null && attachedAudioFile == null) || _uiState.value.isLoading) {
+            return
+        }
 
-        val displayText = if (trimmed.isNotBlank()) trimmed else "Please analyze this image"
+        val displayText = if (trimmed.isNotBlank()) {
+            trimmed
+        } else if (attachedAudioFile != null) {
+            "Voice note"
+        } else {
+            "Please analyze this image"
+        }
+
         val activeConvId = _uiState.value.currentConversationId ?: generateConversationId()
         val tempId = "temp_${System.currentTimeMillis()}"
+        val nowEpoch = System.currentTimeMillis()
+        val utcIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date(nowEpoch))
+
         val userMsg = ChatMessage(
             id = tempId,
             conversationId = activeConvId,
             sender = MessageSender.USER,
             text = displayText,
             imageUrl = attachedUri?.toString(),
-            timestampText = "You · Just now",
-            created_at = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+            audioUrl = attachedAudioFile?.absolutePath,
+            timestampText = MessageTimestampUtils.formatAiTimestamp(MessageSender.USER, utcIso, nowEpoch),
+            created_at = utcIso,
+            timestampMillis = nowEpoch
         )
 
-        // 1. Immediately display the user's message and loading indicator
+        // Stop any audio preview
+        if (_uiState.value.isPlayingAudioPreview) {
+            audioPlayer.stop()
+        }
+
         val updatedCurrentMessages = _uiState.value.messages + userMsg
         val updatedAllMessages = _uiState.value.allHistoryMessages + userMsg
         val updatedSessions = groupMessagesIntoSessions(updatedAllMessages)
@@ -184,19 +413,30 @@ class AiChatViewModel(
             selectedImageBytes = null,
             selectedImageMimeType = null,
             selectedImageName = null,
+            recordedAudioFile = null,
+            recordedAudioDurationMs = 0L,
+            isPlayingAudioPreview = false,
+            isTranscribingAudio = false,
             isLoading = true,
             errorMessage = null
         )
 
         viewModelScope.launch {
-            repository.sendMessage(displayText, activeConvId, attachedBytes, attachedMime, attachedName).collect { result ->
+            repository.sendMessage(
+                userText = displayText,
+                conversationId = activeConvId,
+                imageBytes = attachedBytes,
+                imageMimeType = attachedMime,
+                fileName = attachedName,
+                audioFile = attachedAudioFile
+            ).collect { result ->
                 result.onSuccess { sendData ->
-                    // 2. Map response IDs & fields correctly and clean markdown
                     val rawAiMessage = sendData.toChatMessage()
                     val resolvedConvId = sendData.conversation_id ?: activeConvId
                     val aiMessage = sanitizeChatMessage(rawAiMessage).copy(conversationId = resolvedConvId)
                     val officialQuestionId = sendData.question_id?.toString()
                     val serverImageUrl = sendData.imageUrl
+                    val serverAudioUrl = sendData.audioUrl
 
                     val currentMessages = _uiState.value.messages
                     val reconciledCurrent = currentMessages.map { msg ->
@@ -204,7 +444,8 @@ class AiChatViewModel(
                             msg.copy(
                                 id = officialQuestionId ?: msg.id,
                                 conversationId = resolvedConvId,
-                                imageUrl = serverImageUrl ?: msg.imageUrl
+                                imageUrl = serverImageUrl ?: msg.imageUrl,
+                                audioUrl = serverAudioUrl ?: msg.audioUrl
                             )
                         } else {
                             msg
@@ -217,7 +458,8 @@ class AiChatViewModel(
                             msg.copy(
                                 id = officialQuestionId ?: msg.id,
                                 conversationId = resolvedConvId,
-                                imageUrl = serverImageUrl ?: msg.imageUrl
+                                imageUrl = serverImageUrl ?: msg.imageUrl,
+                                audioUrl = serverAudioUrl ?: msg.audioUrl
                             )
                         } else {
                             msg
@@ -226,7 +468,6 @@ class AiChatViewModel(
 
                     val newSessions = groupMessagesIntoSessions(reconciledAll)
 
-                    // 3. Immediately append the AI response to the displayed list and stop loading
                     _uiState.value = _uiState.value.copy(
                         currentConversationId = resolvedConvId,
                         selectedSessionId = resolvedConvId,
@@ -237,7 +478,6 @@ class AiChatViewModel(
                         errorMessage = null
                     )
                 }.onFailure { err ->
-                    // 4. On failure, stop loading and display error without clearing messages
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         errorMessage = err.message ?: "Failed to send message"
@@ -251,10 +491,16 @@ class AiChatViewModel(
         val cleanText = stripMarkdownSymbols(msg.text)
         val cleanBullets = msg.bulletPoints.map { stripMarkdownSymbols(it) }
         val cleanFooter = msg.footerNote?.let { stripMarkdownSymbols(it) }
+        val resolvedTimestamp = MessageTimestampUtils.formatAiTimestamp(
+            sender = msg.sender,
+            rawTimestamp = msg.created_at?.takeIf { it.isNotBlank() } ?: msg.timestampText,
+            epochMillis = msg.timestampMillis
+        )
         return msg.copy(
             text = cleanText,
             bulletPoints = cleanBullets,
-            footerNote = cleanFooter
+            footerNote = cleanFooter,
+            timestampText = resolvedTimestamp
         )
     }
 
@@ -266,7 +512,6 @@ class AiChatViewModel(
         s = s.replace(Regex("__([^_]+)__"), "$1")
         s = s.replace(Regex("_([^_]+)_"), "$1")
         s = s.replace(Regex("`([^`]+)`"), "$1")
-        // Normalize bullet markers (- or * to •) while preserving bullets
         s = s.replace(Regex("^[\\s]*[-*]\\s+", RegexOption.MULTILINE), "• ")
         return s.trim()
     }
@@ -274,8 +519,6 @@ class AiChatViewModel(
     private fun groupMessagesIntoSessions(messages: List<ChatMessage>): List<ChatSession> {
         if (messages.isEmpty()) return emptyList()
 
-        // Group messages strictly by conversationId.
-        // For historical legacy messages without conversationId, group by date.
         val sessionMap = LinkedHashMap<String, MutableList<ChatMessage>>()
 
         for (msg in messages) {
@@ -319,23 +562,27 @@ class AiChatViewModel(
 
     private fun computeDateLabel(createdAt: String?): String {
         if (createdAt.isNullOrBlank()) return "Recent"
-        return try {
-            val df = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-            val msgDate = df.parse(createdAt.substring(0, minOf(10, createdAt.length)))
-            val today = df.parse(df.format(Date()))
+        val parsedDate = MessageTimestampUtils.parseDate(createdAt) ?: return "Recent"
+        val df = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val msgDay = df.parse(df.format(parsedDate))
+        val today = df.parse(df.format(Date()))
 
-            if (msgDate != null && today != null) {
-                val diffDays = (today.time - msgDate.time) / (1000 * 60 * 60 * 24)
-                when (diffDays) {
-                    0L -> "Today"
-                    1L -> "Yesterday"
-                    in 2..6 -> "${diffDays} days ago"
-                    else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(msgDate)
-                }
-            } else "Recent"
-        } catch (e: Exception) {
-            "Recent"
-        }
+        return if (msgDay != null && today != null) {
+            val diffDays = (today.time - msgDay.time) / (1000 * 60 * 60 * 24)
+            when (diffDays) {
+                0L -> "Today"
+                1L -> "Yesterday"
+                in 2..6 -> "${diffDays} days ago"
+                else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(parsedDate)
+            }
+        } else "Recent"
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        recordingTimerJob?.cancel()
+        audioRecorder?.cancel()
+        audioPlayer.release()
     }
 
     class Factory(private val repository: AiChatRepository) : ViewModelProvider.Factory {

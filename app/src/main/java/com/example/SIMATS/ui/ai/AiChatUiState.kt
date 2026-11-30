@@ -24,6 +24,16 @@ data class AiChatUiState(
     val selectedImageBytes: ByteArray? = null,
     val selectedImageMimeType: String? = null,
     val selectedImageName: String? = null,
+
+    // Voice Note & Audio Playback
+    val isRecordingAudio: Boolean = false,
+    val recordingDurationSeconds: Int = 0,
+    val recordedAudioFile: java.io.File? = null,
+    val recordedAudioDurationMs: Long = 0L,
+    val isPlayingAudioPreview: Boolean = false,
+    val isTranscribingAudio: Boolean = false,
+    val playingMessageId: String? = null,
+
     val quickSuggestions: List<String> = listOf(
         "Healthy Indian meals",
         "Morning sickness relief",

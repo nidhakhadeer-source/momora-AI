@@ -1,13 +1,18 @@
 package com.example.SIMATS.ui.ai
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import java.io.File
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -154,6 +159,25 @@ fun AiChatScreen(
         }
     }
 
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            viewModel.onEvent(AiChatUiEvent.OnStartRecording(context))
+        } else {
+            Toast.makeText(context, "Microphone permission is required to record voice notes", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val onMicClick: () -> Unit = {
+        val permissionCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+        if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onEvent(AiChatUiEvent.OnStartRecording(context))
+        } else {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     AiChatScreenContent(
         modifier = modifier,
         uiState = uiState,
@@ -162,6 +186,12 @@ fun AiChatScreen(
         onInputQueryChanged = { q -> viewModel.onEvent(AiChatUiEvent.OnInputQueryChanged(q)) },
         onAttachImageClick = { galleryLauncher.launch("image/*") },
         onRemoveImageClick = { viewModel.onEvent(AiChatUiEvent.OnRemoveImageClicked) },
+        onStartRecordingClick = onMicClick,
+        onStopRecordingClick = { viewModel.onEvent(AiChatUiEvent.OnStopRecording) },
+        onCancelRecordingClick = { viewModel.onEvent(AiChatUiEvent.OnCancelRecording) },
+        onTogglePlayAudioPreviewClick = { viewModel.onEvent(AiChatUiEvent.OnTogglePlayAudioPreview) },
+        onRemoveAudioPreviewClick = { viewModel.onEvent(AiChatUiEvent.OnRemoveAudioClicked) },
+        onTogglePlayMessageAudioClick = { msg -> viewModel.onEvent(AiChatUiEvent.OnTogglePlayMessageAudio(msg, context)) },
         onSendMessageClick = { viewModel.onEvent(AiChatUiEvent.OnSendMessageClicked) },
         onSuggestionClick = { s -> viewModel.onEvent(AiChatUiEvent.OnSuggestionClicked(s)) },
         onBackClick = {
@@ -192,6 +222,12 @@ fun AiChatScreenContent(
     onInputQueryChanged: (String) -> Unit = {},
     onAttachImageClick: () -> Unit = {},
     onRemoveImageClick: () -> Unit = {},
+    onStartRecordingClick: () -> Unit = {},
+    onStopRecordingClick: () -> Unit = {},
+    onCancelRecordingClick: () -> Unit = {},
+    onTogglePlayAudioPreviewClick: () -> Unit = {},
+    onRemoveAudioPreviewClick: () -> Unit = {},
+    onTogglePlayMessageAudioClick: (ChatMessage) -> Unit = {},
     onSendMessageClick: () -> Unit = {},
     onSuggestionClick: (String) -> Unit = {},
     onBackClick: () -> Unit = {},
@@ -350,7 +386,8 @@ fun AiChatScreenContent(
                 ConversationScrollableList(
                     uiState = uiState,
                     scrollState = scrollState,
-                    onRetryClick = onRetryClick
+                    onRetryClick = onRetryClick,
+                    onTogglePlayMessageAudioClick = onTogglePlayMessageAudioClick
                 )
             }
         }
@@ -368,10 +405,21 @@ fun AiChatScreenContent(
             inputQuery = uiState.inputQuery,
             selectedImageUri = uiState.selectedImageUri,
             selectedImageName = uiState.selectedImageName,
+            isRecordingAudio = uiState.isRecordingAudio,
+            recordingDurationSeconds = uiState.recordingDurationSeconds,
+            recordedAudioFile = uiState.recordedAudioFile,
+            recordedAudioDurationMs = uiState.recordedAudioDurationMs,
+            isPlayingAudioPreview = uiState.isPlayingAudioPreview,
+            isTranscribingAudio = uiState.isTranscribingAudio,
             isLoading = uiState.isLoading,
             onInputQueryChanged = onInputQueryChanged,
             onAttachImageClick = onAttachImageClick,
             onRemoveImageClick = onRemoveImageClick,
+            onStartRecordingClick = onStartRecordingClick,
+            onStopRecordingClick = onStopRecordingClick,
+            onCancelRecordingClick = onCancelRecordingClick,
+            onTogglePlayAudioPreviewClick = onTogglePlayAudioPreviewClick,
+            onRemoveAudioPreviewClick = onRemoveAudioPreviewClick,
             onSendMessageClick = onSendMessageClick
         )
 
@@ -958,7 +1006,8 @@ private fun PromptCard(
 private fun ConversationScrollableList(
     uiState: AiChatUiState,
     scrollState: androidx.compose.foundation.ScrollState,
-    onRetryClick: () -> Unit
+    onRetryClick: () -> Unit,
+    onTogglePlayMessageAudioClick: (ChatMessage) -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -1001,7 +1050,11 @@ private fun ConversationScrollableList(
         // Message stream
         uiState.messages.forEach { msg ->
             if (msg.sender == MessageSender.USER) {
-                UserChatBubble(msg = msg)
+                UserChatBubble(
+                    msg = msg,
+                    isPlayingAudio = (uiState.playingMessageId == msg.id),
+                    onTogglePlayAudio = { onTogglePlayMessageAudioClick(msg) }
+                )
             } else {
                 AiChatCard(msg = msg)
             }
@@ -1051,10 +1104,14 @@ private fun ConversationScrollableList(
 }
 
 // =============================================================================
-// 5. USER CHAT BUBBLE
+// 5. USER CHAT BUBBLE & VOICE CARD
 // =============================================================================
 @Composable
-private fun UserChatBubble(msg: ChatMessage) {
+private fun UserChatBubble(
+    msg: ChatMessage,
+    isPlayingAudio: Boolean = false,
+    onTogglePlayAudio: () -> Unit = {}
+) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End
@@ -1092,11 +1149,22 @@ private fun UserChatBubble(msg: ChatMessage) {
                             .heightIn(max = 220.dp)
                             .clip(RoundedCornerShape(12.dp))
                     )
-                    if (msg.text.isNotBlank()) {
+                    if (msg.text.isNotBlank() || !msg.audioUrl.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
-                if (msg.text.isNotBlank()) {
+
+                if (!msg.audioUrl.isNullOrBlank()) {
+                    AiVoiceMessageBubbleCard(
+                        isPlaying = isPlayingAudio,
+                        onTogglePlay = onTogglePlayAudio
+                    )
+                    if (msg.text.isNotBlank() && msg.text != "Voice note") {
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                }
+
+                if (msg.text.isNotBlank() && (msg.audioUrl.isNullOrBlank() || msg.text != "Voice note")) {
                     Text(
                         text = msg.text,
                         fontSize = 14.sp,
@@ -1115,6 +1183,56 @@ private fun UserChatBubble(msg: ChatMessage) {
             color = MomoraBodyMuted,
             modifier = Modifier.padding(end = 4.dp)
         )
+    }
+}
+
+@Composable
+private fun AiVoiceMessageBubbleCard(
+    isPlaying: Boolean,
+    onTogglePlay: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFEFE4F1))
+            .border(1.dp, Color(0xFFDEC9E2), RoundedCornerShape(12.dp))
+            .clickable { onTogglePlay() }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(MomoraPurplePrimary),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isPlaying) "❚❚" else "▶",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isPlaying) "Playing voice note..." else "Voice Note",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MomoraPurpleDark
+                )
+                Text(
+                    text = "Tap to listen",
+                    fontSize = 10.5.sp,
+                    color = MomoraBodyMuted
+                )
+            }
+        }
     }
 }
 
@@ -1770,21 +1888,32 @@ private fun QuickSuggestionChipsBar(
 }
 
 // =============================================================================
-// 9. DOCKED MODERN INPUT BAR WITH IMAGE ATTACHMENT
+// 9. DOCKED MODERN INPUT BAR WITH IMAGE & VOICE ATTACHMENT
 // =============================================================================
 @Composable
 private fun ChatInputBar(
     inputQuery: String,
     selectedImageUri: Uri?,
     selectedImageName: String?,
+    isRecordingAudio: Boolean,
+    recordingDurationSeconds: Int,
+    recordedAudioFile: File?,
+    recordedAudioDurationMs: Long,
+    isPlayingAudioPreview: Boolean,
+    isTranscribingAudio: Boolean,
     isLoading: Boolean,
     onInputQueryChanged: (String) -> Unit,
     onAttachImageClick: () -> Unit,
     onRemoveImageClick: () -> Unit,
+    onStartRecordingClick: () -> Unit,
+    onStopRecordingClick: () -> Unit,
+    onCancelRecordingClick: () -> Unit,
+    onTogglePlayAudioPreviewClick: () -> Unit,
+    onRemoveAudioPreviewClick: () -> Unit,
     onSendMessageClick: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
-    val canSend = (inputQuery.isNotBlank() || selectedImageUri != null) && !isLoading
+    val canSend = (inputQuery.isNotBlank() || selectedImageUri != null || recordedAudioFile != null) && !isLoading
 
     Column(
         modifier = Modifier
@@ -1792,7 +1921,155 @@ private fun ChatInputBar(
             .background(Color.White)
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        // Image preview banner if image attached
+        // 1. ACTIVE VOICE RECORDING STATE
+        if (isRecordingAudio) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White)
+                    .border(1.dp, Color(0xFFF1C8CE), RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFE53935))
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Recording...",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFE53935)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = formatSeconds(recordingDurationSeconds),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MomoraPurpleDark
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Cancel/Delete Button
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFBEBEB))
+                                .clickable { onCancelRecordingClick() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "✕",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFD32F2F)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        // Stop / Done Button
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(MomoraPurplePrimary)
+                                .clickable { onStopRecordingClick() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "✓",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // 2. Audio Preview Banner (after recording, before sending)
+        if (recordedAudioFile != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFFFAF2F7))
+                    .border(1.dp, Color(0xFFE9D8E7), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MomoraPurplePrimary)
+                            .clickable { onTogglePlayAudioPreviewClick() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isPlayingAudioPreview) "❚❚" else "▶",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Voice Note (${formatDuration(recordedAudioDurationMs)})",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MomoraPurpleDark
+                        )
+                        Text(
+                            text = if (isTranscribingAudio) "Transcribing with Momora AI..." else if (inputQuery.isNotBlank()) "Transcript ready for review below" else "Ready to send",
+                            fontSize = 11.sp,
+                            color = if (isTranscribingAudio) MomoraPurplePrimary else MomoraBodyMuted
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEADBEC))
+                            .clickable { onRemoveAudioPreviewClick() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "✕",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MomoraPurplePrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Image preview banner if image attached
         if (selectedImageUri != null) {
             Box(
                 modifier = Modifier
@@ -1849,6 +2126,7 @@ private fun ChatInputBar(
             }
         }
 
+        // 4. Input bar container
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1878,12 +2156,35 @@ private fun ChatInputBar(
                     )
                 }
 
+                Spacer(modifier = Modifier.width(6.dp))
+
+                // Microphone Button for Voice Recording
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (recordedAudioFile != null) Color(0xFFEADBEC) else Color(0xFFF7F1F8))
+                        .clickable(enabled = !isLoading) { onStartRecordingClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "🎙",
+                        fontSize = 15.sp
+                    )
+                }
+
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Box(modifier = Modifier.weight(1f)) {
                     if (inputQuery.isEmpty()) {
                         Text(
-                            text = if (selectedImageUri != null) "Ask a question about this image..." else "Ask Momora anything...",
+                            text = if (selectedImageUri != null) {
+                                "Ask a question about this image..."
+                            } else if (recordedAudioFile != null) {
+                                "Spoken question transcribed..."
+                            } else {
+                                "Ask Momora anything..."
+                            },
                             fontSize = 13.5.sp,
                             color = Color(0xFFA69EAC)
                         )
@@ -1935,6 +2236,19 @@ private fun ChatInputBar(
             }
         }
     }
+}
+
+private fun formatSeconds(seconds: Int): String {
+    val m = seconds / 60
+    val s = seconds % 60
+    return String.format(Locale.US, "%02d:%02d", m, s)
+}
+
+private fun formatDuration(durationMs: Long): String {
+    val totalSec = maxOf(1L, durationMs / 1000L)
+    val m = totalSec / 60
+    val s = totalSec % 60
+    return String.format(Locale.US, "%d:%02d", m, s)
 }
 
 // =============================================================================

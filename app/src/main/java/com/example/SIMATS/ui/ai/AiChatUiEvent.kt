@@ -26,4 +26,12 @@ sealed interface AiChatUiEvent {
         val fileName: String?
     ) : AiChatUiEvent
     data object OnRemoveImageClicked : AiChatUiEvent
+
+    // Voice Note Events
+    data class OnStartRecording(val context: android.content.Context) : AiChatUiEvent
+    data object OnStopRecording : AiChatUiEvent
+    data object OnCancelRecording : AiChatUiEvent
+    data object OnTogglePlayAudioPreview : AiChatUiEvent
+    data class OnTogglePlayMessageAudio(val message: com.example.SIMATS.data.model.ChatMessage, val context: android.content.Context) : AiChatUiEvent
+    data object OnRemoveAudioClicked : AiChatUiEvent
 }
