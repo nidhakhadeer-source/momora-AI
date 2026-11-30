@@ -3,10 +3,13 @@ package com.example.SIMATS.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.SIMATS.data.local.SessionManager
 import com.example.SIMATS.data.repository.DashboardRepository
 import com.example.SIMATS.data.repository.DashboardRepositoryImpl
 import com.example.SIMATS.data.repository.PregnancyRepository
 import com.example.SIMATS.data.repository.PregnancyRepositoryImpl
+import com.example.SIMATS.data.repository.ProfileRepository
+import com.example.SIMATS.data.repository.ProfileRepositoryImpl
 import com.example.SIMATS.ui.duedate.PregnancyCalculator
 import com.example.SIMATS.ui.duedate.PregnancyDataHolder
 import com.example.SIMATS.ui.duedate.PregnancyMetrics
@@ -17,15 +20,54 @@ import kotlinx.coroutines.launch
 
 class HomeViewModel(
     private val repository: DashboardRepository = DashboardRepositoryImpl(),
-    private val pregnancyRepository: PregnancyRepository = PregnancyRepositoryImpl()
+    private val pregnancyRepository: PregnancyRepository = PregnancyRepositoryImpl(),
+    private val profileRepository: ProfileRepository = ProfileRepositoryImpl()
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(HomeUiState())
+    private val _uiState = MutableStateFlow(
+        HomeUiState(
+            patientPhotoUrl = SessionManager.getPhotoUrl(),
+            patientInitials = computeInitials(SessionManager.getUserName())
+        )
+    )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     init {
         loadDashboardData()
         observeSharedPregnancy()
+        observePatientPhoto()
+        refreshProfile()
+    }
+
+    private fun observePatientPhoto() {
+        viewModelScope.launch {
+            SessionManager.patientPhotoFlow.collect { photo ->
+                val effectivePhoto = photo ?: SessionManager.getPhotoUrl()
+                _uiState.value = _uiState.value.copy(patientPhotoUrl = effectivePhoto)
+            }
+        }
+    }
+
+    fun refreshProfile() {
+        val cachedPhoto = SessionManager.getPhotoUrl()
+        val cachedName = SessionManager.getUserName()
+        _uiState.value = _uiState.value.copy(
+            patientPhotoUrl = cachedPhoto,
+            patientInitials = computeInitials(cachedName)
+        )
+        viewModelScope.launch {
+            profileRepository.getPatientProfile().collect { result ->
+                result.onSuccess { profile ->
+                    val resolvedPhoto = profile.photoUrl ?: profile.profilePhoto ?: SessionManager.getPhotoUrl()
+                    val userName = profile.fullName.ifBlank { profile.patientName ?: SessionManager.getUserName() }
+                    val initials = if (profile.avatarInitials.isNotBlank()) profile.avatarInitials else computeInitials(userName)
+                    _uiState.value = _uiState.value.copy(
+                        patientPhotoUrl = resolvedPhoto,
+                        patientInitials = initials
+                    )
+                }
+            }
+        }
     }
 
     private fun observeSharedPregnancy() {
@@ -44,6 +86,7 @@ class HomeViewModel(
                 _uiState.value = _uiState.value.copy(selectedNavIndex = event.index)
             }
             HomeUiEvent.OnNotificationClicked -> {}
+            HomeUiEvent.OnProfileClicked -> {}
             HomeUiEvent.OnPregnancyDetailsClicked -> {}
             HomeUiEvent.OnBloodPressureCardClicked -> {}
             HomeUiEvent.OnWeightCardClicked -> {}
@@ -56,6 +99,7 @@ class HomeViewModel(
             HomeUiEvent.OnDoctorAdviceClicked -> {}
             HomeUiEvent.OnRetryClicked -> {
                 loadDashboardData()
+                refreshProfile()
             }
         }
     }
@@ -110,13 +154,22 @@ class HomeViewModel(
         )
     }
 
+    companion object {
+        fun computeInitials(name: String): String {
+            val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            val initials = parts.take(2).map { it.first().uppercaseChar() }.joinToString("")
+            return initials.ifBlank { "PT" }
+        }
+    }
+
     class Factory(
         private val repository: DashboardRepository,
-        private val pregnancyRepository: PregnancyRepository = PregnancyRepositoryImpl()
+        private val pregnancyRepository: PregnancyRepository = PregnancyRepositoryImpl(),
+        private val profileRepository: ProfileRepository = ProfileRepositoryImpl()
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return HomeViewModel(repository, pregnancyRepository) as T
+            return HomeViewModel(repository, pregnancyRepository, profileRepository) as T
         }
     }
 }
