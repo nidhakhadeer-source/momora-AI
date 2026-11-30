@@ -26,6 +26,8 @@ class DoctorRepositoryImpl : DoctorRepository {
             if (e is HttpException && e.code() == 401) {
                 SessionManager.notifySessionExpired()
                 emit(Result.failure(Exception("Session expired. Please log in again.")))
+            } else if (e is com.google.gson.JsonSyntaxException || e is java.io.EOFException) {
+                emit(Result.failure(Exception("Unable to process server response. Please try again.")))
             } else {
                 emit(Result.failure(Exception(e.localizedMessage ?: "Network connection error")))
             }

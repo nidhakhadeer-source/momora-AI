@@ -33,6 +33,17 @@ class AuthRepositoryImpl : AuthRepository {
                     doctorName = response.user.doctor_name,
                     expiresAt = response.expires_at
                 )
+
+                // Persist retrieved patient profile details into local session immediately
+                SessionManager.saveUserProfileDetails(
+                    phone = response.user.phone,
+                    gender = response.user.gender,
+                    address = response.user.address,
+                    photoUrl = response.user.profile_photo,
+                    dob = response.user.date_of_birth,
+                    bloodGroup = response.user.blood_group
+                )
+
                 emit(Result.success(true))
             } else {
                 emit(Result.failure(Exception(response.message ?: "Invalid email or password")))
