@@ -1,6 +1,8 @@
 package com.example.SIMATS.ui.home
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,24 +29,38 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.SIMATS.data.local.SessionManager
 import com.example.SIMATS.data.model.DailyCareItem
 import com.example.SIMATS.data.model.PatientDashboardData
+import com.example.SIMATS.data.remote.RetrofitClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import com.example.SIMATS.ui.components.formatErrorMessage
 import com.example.SIMATS.ui.theme.MomoraBodyMuted
 import com.example.SIMATS.ui.theme.MomoraIconBtnBg
@@ -68,6 +84,7 @@ fun HomeScreen(
     onBabyGrowthClick: () -> Unit = {},
     onNutritionClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
+    onProfileClick: () -> Unit = {},
     onViewAllDailyCareClick: () -> Unit = {},
     onMedicationClick: () -> Unit = onViewAllDailyCareClick,
     onAppointmentClick: () -> Unit = {},
@@ -94,6 +111,10 @@ fun HomeScreen(
         onNotificationClick = {
             viewModel.onEvent(HomeUiEvent.OnNotificationClicked)
             onNotificationClick()
+        },
+        onProfileClick = {
+            viewModel.onEvent(HomeUiEvent.OnProfileClicked)
+            onProfileClick()
         },
         onPregnancyDetailsClick = {
             viewModel.onEvent(HomeUiEvent.OnPregnancyDetailsClicked)
@@ -172,6 +193,7 @@ fun HomeScreenContent(
     ),
     onNavTabSelected: (Int) -> Unit = {},
     onNotificationClick: () -> Unit = {},
+    onProfileClick: () -> Unit = {},
     onPregnancyDetailsClick: () -> Unit = {},
     onBloodPressureClick: () -> Unit = {},
     onWeightClick: () -> Unit = {},
@@ -218,16 +240,27 @@ fun HomeScreenContent(
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable { onNotificationClick() },
-                contentAlignment = Alignment.Center
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                BellIcon(
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onNotificationClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    BellIcon(
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                PatientDashboardAvatar(
+                    photoUrl = uiState.patientPhotoUrl ?: SessionManager.getPhotoUrl(),
+                    initials = uiState.patientInitials.ifBlank { "PT" },
+                    onClick = onProfileClick
                 )
             }
         }
@@ -1444,6 +1477,97 @@ private fun MedicalReportCardIcon(color: Color, modifier: Modifier = Modifier) {
         drawPath(p, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawLine(color = color, start = Offset(w * 0.34f, h * 0.48f), end = Offset(w * 0.66f, h * 0.48f), strokeWidth = stroke, cap = StrokeCap.Round)
         drawLine(color = color, start = Offset(w * 0.34f, h * 0.62f), end = Offset(w * 0.66f, h * 0.62f), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+fun PatientDashboardAvatar(
+    photoUrl: String?,
+    initials: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var avatarBitmap by remember(photoUrl) { mutableStateOf<ImageBitmap?>(null) }
+
+    val resolvedUrl = remember(photoUrl) {
+        if (photoUrl.isNullOrBlank()) {
+            null
+        } else if (photoUrl.startsWith("http://") || photoUrl.startsWith("https://")) {
+            if (photoUrl.contains("localhost") && !RetrofitClient.BASE_URL.contains("localhost")) {
+                val rel = photoUrl.substringAfter("/momora-AI/").removePrefix("/")
+                RetrofitClient.BASE_URL.trimEnd('/') + "/" + rel
+            } else {
+                photoUrl
+            }
+        } else if (photoUrl.startsWith("/") || photoUrl.startsWith("file://")) {
+            photoUrl
+        } else {
+            RetrofitClient.BASE_URL.trimEnd('/') + "/" + photoUrl.removePrefix("/")
+        }
+    }
+
+    LaunchedEffect(resolvedUrl) {
+        if (!resolvedUrl.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val file = File(resolvedUrl.removePrefix("file://"))
+                    if (file.exists()) {
+                        val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                        avatarBitmap = bmp?.asImageBitmap()
+                    } else if (resolvedUrl.startsWith("http://") || resolvedUrl.startsWith("https://")) {
+                        val conn = URL(resolvedUrl).openConnection() as HttpURLConnection
+                        conn.connectTimeout = 8000
+                        conn.readTimeout = 8000
+                        conn.setRequestProperty("ngrok-skip-browser-warning", "true")
+                        SessionManager.getToken()?.let {
+                            conn.setRequestProperty("Authorization", "Bearer $it")
+                        }
+                        conn.doInput = true
+                        conn.connect()
+                        if (conn.responseCode in 200..299) {
+                            conn.inputStream.use { stream ->
+                                val bmp = BitmapFactory.decodeStream(stream)
+                                avatarBitmap = bmp?.asImageBitmap()
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    avatarBitmap = null
+                }
+            }
+        } else {
+            avatarBitmap = null
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .border(
+                width = 1.5.dp,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                shape = CircleShape
+            )
+            .background(Color(0xFFF4ECF8))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        if (avatarBitmap != null) {
+            Image(
+                bitmap = avatarBitmap!!,
+                contentDescription = "Patient Profile Photo",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Text(
+                text = initials.take(2).uppercase(),
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 
