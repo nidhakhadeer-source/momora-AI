@@ -7,16 +7,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,16 +46,19 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.SIMATS.ui.components.formatErrorMessage
 import com.example.SIMATS.data.model.DoctorAdviceData
 import com.example.SIMATS.data.model.DoctorAdviceSymptomItem
+import com.example.SIMATS.data.model.DoctorPatientMessageItem
 import com.example.SIMATS.navigation.SelectedPatientHolder
 import com.example.SIMATS.ui.components.formatDoctorTime
 import com.example.SIMATS.ui.components.sanitizeDoctorText
@@ -71,6 +80,7 @@ fun DoctorAdviceScreen(
     onNavTabSelected: (Int) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
     DoctorAdviceScreenContent(
         modifier = modifier,
@@ -82,6 +92,10 @@ fun DoctorAdviceScreen(
         onQuoteCardClick = { viewModel.onEvent(DoctorAdviceUiEvent.OnQuoteCardClicked) },
         onDismissTimelineSheet = { viewModel.onEvent(DoctorAdviceUiEvent.OnDismissSymptomTimeline) },
         onSendAdviceClick = { viewModel.onEvent(DoctorAdviceUiEvent.OnSendAdviceClicked) },
+        onOpenAttachmentClick = { msg -> viewModel.onEvent(DoctorAdviceUiEvent.OnOpenAttachment(msg, context)) },
+        onTogglePlayAudioClick = { msg -> viewModel.onEvent(DoctorAdviceUiEvent.OnTogglePlayMessageAudio(msg, context)) },
+        onReplyToMessageClick = { msg -> viewModel.onEvent(DoctorAdviceUiEvent.OnReplyToMessageClicked(msg)) },
+        onDismissReplyClick = { viewModel.onEvent(DoctorAdviceUiEvent.OnDismissReplyToMessage) },
         onRetryClick = { viewModel.onEvent(DoctorAdviceUiEvent.OnRetryClicked) },
         onBackClick = {
             viewModel.onEvent(DoctorAdviceUiEvent.OnBackClicked)
@@ -98,6 +112,7 @@ fun DoctorAdviceScreen(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DoctorAdviceScreenContent(
     modifier: Modifier = Modifier,
@@ -109,10 +124,10 @@ fun DoctorAdviceScreenContent(
             gestationalAge = "24w 3d",
             dueDateText = "Due 13 Feb 2027",
             patientIdText = "P-13042",
-            patientMessageTimeText = "PATIENT MESSAGE · 27 OCT, 08:35",
-            patientMessageQuote = "\"I've had mild heartburn after lunch. What can I try?\"",
-            defaultSubject = "Heartburn: gentle steps & follow-up",
-            defaultAdviceText = "Hi Maya, try smaller meals and stay upright after eating. Let's review this at your 29 Oct visit. Contact the clinic sooner if symptoms persist or worsen.\n\nFor severe chest or abdominal pain, seek urgent maternity care or local emergency services."
+            patientMessageTimeText = "",
+            patientMessageQuote = "",
+            defaultSubject = "",
+            defaultAdviceText = ""
         )
     ),
     onSubjectChanged: (String) -> Unit = {},
@@ -121,6 +136,10 @@ fun DoctorAdviceScreenContent(
     onQuoteCardClick: () -> Unit = {},
     onDismissTimelineSheet: () -> Unit = {},
     onSendAdviceClick: () -> Unit = {},
+    onOpenAttachmentClick: (DoctorPatientMessageItem) -> Unit = {},
+    onTogglePlayAudioClick: (DoctorPatientMessageItem) -> Unit = {},
+    onReplyToMessageClick: (DoctorPatientMessageItem) -> Unit = {},
+    onDismissReplyClick: () -> Unit = {},
     onRetryClick: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
@@ -128,6 +147,7 @@ fun DoctorAdviceScreenContent(
     onNavTabSelected: (Int) -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
+    val isKeyboardOpen = WindowInsets.isImeVisible
     val data = uiState.adviceData
     val isDark = ThemeManager.isDarkTheme()
     val resolvedPatientName = data?.patientName?.takeIf { it.isNotBlank() }
@@ -201,7 +221,8 @@ fun DoctorAdviceScreenContent(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = 24.dp)
+                .imePadding(),
             horizontalAlignment = Alignment.Start
         ) {
             if (uiState.isLoading && data == null) {
@@ -320,58 +341,264 @@ fun DoctorAdviceScreenContent(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Patient Message Quote Card (Clickable to open Symptom Timeline)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (isDark) Color(0xFF2B1F2C) else MomoraPinkCircleBg)
-                    .border(1.dp, if (isDark) Color(0xFF452D47) else Color.Transparent, RoundedCornerShape(16.dp))
-                    .clickable { onQuoteCardClick() }
-                    .padding(14.dp)
-            ) {
-                Column {
+            // Patient Consultation Messages & Attachments Section
+            if (uiState.messages.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isDark) Color(0xFF231C28) else Color(0xFFFAF7FC))
+                        .border(1.dp, if (isDark) Color(0xFF382C40) else Color(0xFFEDE4F2), RoundedCornerShape(16.dp))
+                        .padding(14.dp)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "PATIENT MESSAGES",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) Color(0xFFB5ACB9) else MomoraBodyMuted,
+                                    letterSpacing = 0.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (isDark) Color(0xFF3B2E45) else Color(0xFFEDE3F3))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "${uiState.messages.size} msgs",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (isDark) Color(0xFF33263B) else Color(0xFFF3ECF8))
+                                    .clickable { onQuoteCardClick() }
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Timeline ›",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val messagesScrollState = rememberScrollState()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 280.dp)
+                                .verticalScroll(messagesScrollState),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            uiState.messages.forEach { msg ->
+                                DoctorMessageRow(
+                                    message = msg,
+                                    isDownloading = uiState.downloadingMessageId == msg.id,
+                                    isPlayingAudio = uiState.playingMessageId == msg.id,
+                                    onOpenAttachment = { onOpenAttachmentClick(msg) },
+                                    onTogglePlayAudio = { onTogglePlayAudioClick(msg) },
+                                    onReply = { onReplyToMessageClick(msg) },
+                                    isDark = isDark
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Patient Consultation Intro Card (Clickable to open Symptom Timeline)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isDark) Color(0xFF2B1F2C) else MomoraPinkCircleBg)
+                        .border(1.dp, if (isDark) Color(0xFF452D47) else Color.Transparent, RoundedCornerShape(16.dp))
+                        .clickable { onQuoteCardClick() }
+                        .padding(14.dp)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "PATIENT CONSULTATION",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) Color(0xFFB5ACB9) else MomoraBodyMuted,
+                                letterSpacing = 0.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (isDark) Color(0xFF33263B) else Color(0xFFF1E4F5))
+                                    .clickable { onQuoteCardClick() }
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Timeline ›",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        val displayQuote = when {
+                            !data?.patientMessageQuote.isNullOrBlank() -> data?.patientMessageQuote
+                            data?.recentSymptoms?.isNotEmpty() == true -> "Recent symptom: ${data.recentSymptoms.first().symptomName}"
+                            else -> "No messages yet from $resolvedPatientName. Use the composer below to start a conversation or clinical advice."
+                        }
+                        Text(
+                            text = (displayQuote ?: "").sanitizeDoctorText(),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark
+                        )
+                    }
+                }
+            }
+
+            // Quoted Replying-To Reference Banner
+            val replyingMsg = uiState.replyingToMessage
+            if (replyingMsg != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isDark) Color(0xFF33243D) else Color(0xFFF3E9F8))
+                        .border(1.dp, if (isDark) Color(0xFF5A416B) else Color(0xFFE2CFF0), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Text(
-                            text = (data?.patientMessageTimeText ?: "PATIENT MESSAGE · 27 OCT, 08:35").sanitizeDoctorText(),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFFB5ACB9) else MomoraBodyMuted,
-                            letterSpacing = 0.5.sp
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "↩ Replying to ${replyingMsg.senderName.ifBlank { "Patient" }}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) Color(0xFFE0C4EC) else MomoraPurplePrimary
+                                )
+                                if (!replyingMsg.subject.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "· ${replyingMsg.subject}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isDark) Color(0xFFB5ACB9) else MomoraBodyMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            val snippet = when {
+                                replyingMsg.messageText.isNotBlank() -> replyingMsg.messageText
+                                !replyingMsg.attachmentName.isNullOrBlank() -> "[Attachment: ${replyingMsg.attachmentName}]"
+                                else -> "Message #${replyingMsg.id}"
+                            }
+                            Text(
+                                text = "\"${snippet.take(90)}${if (snippet.length > 90) "..." else ""}\"",
+                                fontSize = 11.5.sp,
+                                color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
-                        Text(
-                            text = "Timeline ›",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary
-                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        // Dismiss Reply Button (✕)
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(if (isDark) Color(0xFF4A3459) else Color(0xFFE5D5EE))
+                                .clickable { onDismissReplyClick() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "✕",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) Color(0xFFE0C4EC) else MomoraPurplePrimary
+                            )
+                        }
                     }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = (data?.patientMessageQuote ?: "\"I've had mild heartburn after lunch. What can I try?\"").sanitizeDoctorText(),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark
-                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Subject Input Field
+            // Composer Title
             Text(
-                text = "Subject",
-                fontSize = 12.sp,
+                text = if (replyingMsg != null) "Reply to $patientFirstName" else "Clinical Advice & Consultation",
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Subject Input Field (Optional for general replies)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Subject",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark
+                )
+                Text(
+                    text = "(Optional)",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = if (isDark) Color(0xFF9E92A6) else MomoraBodyMuted
+                )
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -383,6 +610,13 @@ fun DoctorAdviceScreenContent(
                     .border(1.dp, if (isDark) Color(0xFF332A3B) else Color(0xFFEFE8F4), RoundedCornerShape(14.dp))
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
+                if (uiState.subjectText.isEmpty()) {
+                    Text(
+                        text = "e.g. Follow-up guidance (Optional)",
+                        fontSize = 13.sp,
+                        color = if (isDark) Color(0xFF63566D) else Color(0xFFAAA0B2)
+                    )
+                }
                 BasicTextField(
                     value = uiState.subjectText,
                     onValueChange = onSubjectChanged,
@@ -401,7 +635,7 @@ fun DoctorAdviceScreenContent(
 
             // Your Advice Input Area
             Text(
-                text = "Your advice",
+                text = if (replyingMsg != null) "Your reply" else "Your advice",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark
@@ -417,6 +651,14 @@ fun DoctorAdviceScreenContent(
                     .border(1.dp, if (isDark) Color(0xFF332A3B) else Color(0xFFEFE8F4), RoundedCornerShape(16.dp))
                     .padding(14.dp)
             ) {
+                if (uiState.adviceText.isEmpty()) {
+                    Text(
+                        text = if (replyingMsg != null) "Type your response to $patientFirstName..." else "Write clear medical advice and guidance for $patientFirstName...",
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        color = if (isDark) Color(0xFF63566D) else Color(0xFFAAA0B2)
+                    )
+                }
                 BasicTextField(
                     value = uiState.adviceText,
                     onValueChange = onAdviceTextChanged,
@@ -429,7 +671,7 @@ fun DoctorAdviceScreenContent(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp)
+                        .height(115.dp)
                 )
             }
 
@@ -475,7 +717,7 @@ fun DoctorAdviceScreenContent(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Send advice securely Primary Button
+            // Send advice / reply Primary Button
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -489,17 +731,28 @@ fun DoctorAdviceScreenContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (uiState.isSending) "Sending..." else if (uiState.isSentSuccess) "Advice Sent ✓" else "Send advice securely",
-                        fontSize = 16.sp,
+                        text = if (uiState.isSending) "Sending..." else if (uiState.isSentSuccess) "Sent ✓" else if (replyingMsg != null) "Send Reply" else "Send Advice Securely",
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "🚀",
-                        fontSize = 16.sp
+                        fontSize = 15.sp
                     )
                 }
+            }
+
+            if (uiState.sendErrorMessage != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = uiState.sendErrorMessage,
+                    fontSize = 12.sp,
+                    color = Color(0xFFA94442),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             if (uiState.errorMessage != null && data != null) {
@@ -517,11 +770,13 @@ fun DoctorAdviceScreenContent(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // 3. Doctor Bottom Navigation Bar (4 Doctor Tabs)
-        DoctorBottomNavBar(
-            selectedIndex = selectedNavIndex,
-            onTabSelected = onNavTabSelected
-        )
+        // 3. Doctor Bottom Navigation Bar (4 Doctor Tabs, hidden when typing)
+        if (!isKeyboardOpen) {
+            DoctorBottomNavBar(
+                selectedIndex = selectedNavIndex,
+                onTabSelected = onNavTabSelected
+            )
+        }
     }
 
     if (uiState.isSymptomTimelineSheetOpen) {
@@ -943,6 +1198,264 @@ private fun TimelineSymptomCard(item: DoctorAdviceSymptomItem) {
                         color = MomoraPurpleDark
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DoctorMessageRow(
+    message: DoctorPatientMessageItem,
+    isDownloading: Boolean,
+    isPlayingAudio: Boolean,
+    onOpenAttachment: () -> Unit,
+    onTogglePlayAudio: () -> Unit,
+    onReply: () -> Unit,
+    isDark: Boolean
+) {
+    val isPatient = message.senderRole == "patient"
+    val isAudio = message.attachmentType.equals("audio", ignoreCase = true) || message.attachmentName?.endsWith(".m4a", ignoreCase = true) == true
+    val isPdf = message.attachmentType.equals("pdf", ignoreCase = true) || message.attachmentName?.endsWith(".pdf", ignoreCase = true) == true
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isPatient) Alignment.Start else Alignment.End
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = if (isPatient) (message.senderName.takeIf { it.isNotBlank() } ?: "Patient") else "You (Doctor)",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isPatient) (if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary) else (if (isDark) Color(0xFFB5ACB9) else MomoraBodyMuted)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            val timeDisplay = message.timeFormatted.ifBlank { message.dateFormatted }
+            if (timeDisplay.isNotBlank()) {
+                Text(
+                    text = timeDisplay,
+                    fontSize = 10.sp,
+                    color = if (isDark) Color(0xFF7E7585) else MomoraBodyMuted
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (isPatient) {
+                        if (isDark) Color(0xFF2C2232) else Color.White
+                    } else {
+                        if (isDark) Color(0xFF382A40) else Color(0xFFF2EAF7)
+                    }
+                )
+                .border(
+                    1.dp,
+                    if (isDark) Color(0xFF42344D) else Color(0xFFE8DEF0),
+                    RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Column {
+                if (!message.replyToText.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isDark) Color(0xFF221A28) else Color(0xFFF3ECF8))
+                            .border(1.dp, if (isDark) Color(0xFF453352) else Color(0xFFE4D5EE), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Column {
+                            Text(
+                                text = "↩ ${message.replyToSender?.takeIf { it.isNotBlank() } ?: "Quoted Message"}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary
+                            )
+                            Text(
+                                text = message.replyToText.sanitizeDoctorText(),
+                                fontSize = 10.5.sp,
+                                color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                if (!message.subject.isNullOrBlank()) {
+                    Text(
+                        text = message.subject.sanitizeDoctorText(),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+
+                if (message.messageText.isNotBlank()) {
+                    Text(
+                        text = message.messageText.sanitizeDoctorText(),
+                        fontSize = 12.5.sp,
+                        color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark,
+                        lineHeight = 16.sp
+                    )
+                }
+
+                // If message has attachment (Audio or Document/Image)
+                if (!message.attachmentName.isNullOrBlank() || !message.attachmentPath.isNullOrBlank()) {
+                    if (message.messageText.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                    if (isAudio) {
+                        // Playable Voice Note Card
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isDark) Color(0xFF1E1724) else Color(0xFFFBF8FD))
+                                .border(1.dp, if (isDark) Color(0xFF4B3958) else Color(0xFFDFD1EA), RoundedCornerShape(8.dp))
+                                .clickable { onTogglePlayAudio() }
+                                .padding(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isDark) Color(0xFF4A3756) else MomoraPurplePrimary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isDownloading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Color.White
+                                        )
+                                    } else if (isPlayingAudio) {
+                                        Text(
+                                            text = "❚❚",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "▶",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isPlayingAudio) "Playing voice note..." else (message.attachmentName ?: "Voice Note"),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (isPlayingAudio) "Tap to pause" else "Tap to listen to voice message",
+                                        fontSize = 9.5.sp,
+                                        color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // File / Report Attachment Card
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isDark) Color(0xFF1E1724) else Color(0xFFFBF8FD))
+                                .border(1.dp, if (isDark) Color(0xFF4B3958) else Color(0xFFDFD1EA), RoundedCornerShape(8.dp))
+                                .clickable { onOpenAttachment() }
+                                .padding(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isPdf) Color(0xFFFFEBEE) else Color(0xFFE8F5E9)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isPdf) "PDF" else "IMG",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPdf) Color(0xFFD32F2F) else Color(0xFF2E7D32)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = message.attachmentName ?: "Attachment",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Tap to view/open securely",
+                                        fontSize = 9.5.sp,
+                                        color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary
+                                    )
+                                }
+                                if (isDownloading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary
+                                    )
+                                } else {
+                                    Text(
+                                        text = "↗",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isPatient) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { onReply() }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "↩ Reply",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary
+                )
             }
         }
     }
