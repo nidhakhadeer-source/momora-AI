@@ -81,6 +81,12 @@ object SessionManager {
             memAppTheme = savedTheme
             _themeFlow.value = savedTheme
 
+            memPhone = sharedPreferences?.getString(KEY_PHONE, null)
+            memAddress = sharedPreferences?.getString(KEY_ADDRESS, null)
+            memGender = sharedPreferences?.getString(KEY_GENDER, "Female") ?: "Female"
+            memDob = sharedPreferences?.getString(KEY_DOB, "14 May 1997") ?: "14 May 1997"
+            memBloodGroup = sharedPreferences?.getString(KEY_BLOOD_GROUP, "O positive") ?: "O positive"
+
             val localPath = sharedPreferences?.getString(KEY_DOCTOR_LOCAL_PHOTO_PATH, null)
             val remoteUrl = sharedPreferences?.getString(KEY_PHOTO_URL, null)
             memDoctorLocalPhotoPath = localPath
@@ -273,21 +279,21 @@ object SessionManager {
         dob: String? = null,
         bloodGroup: String? = null
     ) {
-        phone?.let { memPhone = it }
-        gender?.let { memGender = it }
-        address?.let { memAddress = it }
-        photoUrl?.let { memPhotoUrl = it }
-        dob?.let { memDob = it }
-        bloodGroup?.let { memBloodGroup = it }
+        if (!phone.isNullOrBlank()) memPhone = phone
+        if (!gender.isNullOrBlank()) memGender = gender
+        if (!address.isNullOrBlank()) memAddress = address
+        if (!photoUrl.isNullOrBlank()) memPhotoUrl = photoUrl
+        if (!dob.isNullOrBlank()) memDob = dob
+        if (!bloodGroup.isNullOrBlank()) memBloodGroup = bloodGroup
 
         sharedPreferences?.let { prefs ->
             val editor = prefs.edit()
-            phone?.let { editor.putString(KEY_PHONE, it) }
-            gender?.let { editor.putString(KEY_GENDER, it) }
-            address?.let { editor.putString(KEY_ADDRESS, it) }
-            photoUrl?.let { editor.putString(KEY_PHOTO_URL, it) }
-            dob?.let { editor.putString(KEY_DOB, it) }
-            bloodGroup?.let { editor.putString(KEY_BLOOD_GROUP, it) }
+            if (!phone.isNullOrBlank()) editor.putString(KEY_PHONE, phone)
+            if (!gender.isNullOrBlank()) editor.putString(KEY_GENDER, gender)
+            if (!address.isNullOrBlank()) editor.putString(KEY_ADDRESS, address)
+            if (!photoUrl.isNullOrBlank()) editor.putString(KEY_PHOTO_URL, photoUrl)
+            if (!dob.isNullOrBlank()) editor.putString(KEY_DOB, dob)
+            if (!bloodGroup.isNullOrBlank()) editor.putString(KEY_BLOOD_GROUP, bloodGroup)
             editor.commit()
         }
     }

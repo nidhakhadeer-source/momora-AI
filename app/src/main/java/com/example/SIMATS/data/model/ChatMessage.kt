@@ -14,7 +14,10 @@ data class ChatMessage(
     val timestampText: String = "",
     val created_at: String? = null,
     @SerializedName("image_url")
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    @SerializedName("audio_url")
+    val audioUrl: String? = null,
+    val timestampMillis: Long? = null
 )
 
 enum class MessageSender {
@@ -23,6 +26,13 @@ enum class MessageSender {
     @SerializedName("AI", alternate = ["ai", "assistant", "bot"])
     AI
 }
+
+data class TranscribeResponseData(
+    val text: String? = null,
+    @SerializedName("audio_url")
+    val audioUrl: String? = null,
+    val error: String? = null
+)
 
 data class SendChatMessageData(
     val question_id: Int? = null,
@@ -40,7 +50,10 @@ data class SendChatMessageData(
     val provider: String? = null,
     val created_at: String? = null,
     @SerializedName("image_url")
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    @SerializedName("audio_url")
+    val audioUrl: String? = null,
+    val timestampMillis: Long? = null
 ) {
     fun toChatMessage(): ChatMessage {
         val msgId = (response_id ?: id ?: question_id ?: System.currentTimeMillis()).toString()
@@ -57,7 +70,9 @@ data class SendChatMessageData(
             footerNote = footerNote,
             timestampText = timestampText ?: "Momora AI · Just now",
             created_at = created_at,
-            imageUrl = imageUrl
+            imageUrl = imageUrl,
+            audioUrl = audioUrl,
+            timestampMillis = timestampMillis
         )
     }
 }
