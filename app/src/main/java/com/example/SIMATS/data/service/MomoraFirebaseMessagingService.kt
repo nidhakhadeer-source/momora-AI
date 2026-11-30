@@ -52,6 +52,9 @@ class MomoraFirebaseMessagingService : FirebaseMessagingService() {
         val targetRole = data["role"]?.lowercase()?.trim()
         val targetScreen = data["screen"] ?: "notifications"
         val notificationIdStr = data["notification_id"] ?: System.currentTimeMillis().toString()
+        val type = data["type"] ?: ""
+        val patientId = data["patient_id"] ?: data["extra_patient_id"]
+        val patientName = data["patient_name"] ?: data["extra_patient_name"]
 
         // 2. Role Security Check: Never mix patient, doctor, and admin notifications
         if (SessionManager.isLoggedIn()) {
@@ -76,12 +79,16 @@ class MomoraFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         // 3. Display heads-up banner via high-importance channel across all app states
-        showHeadsUpNotification(
+        LocalNotificationHelper.postHeadsUpNotification(
+            context = applicationContext,
             title = title,
             subtitle = subtitle,
             targetScreen = targetScreen,
             targetRole = targetRole,
-            notificationId = notificationIdStr
+            notificationId = notificationIdStr,
+            type = type,
+            patientId = patientId,
+            patientName = patientName
         )
     }
 

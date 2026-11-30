@@ -84,28 +84,39 @@ class ProfileRepositoryImpl : ProfileRepository {
         try {
             val fields = mutableMapOf(
                 "user_id" to userId.toString(),
-                "fullName" to profile.fullName,
-                "email" to profile.email,
-                "dateOfBirth" to profile.dateOfBirth,
-                "bloodGroup" to profile.bloodGroup,
+                "fullName" to profile.fullName.trim(),
+                "email" to profile.email.trim(),
+                "dateOfBirth" to profile.dateOfBirth.trim(),
+                "bloodGroup" to profile.bloodGroup.trim(),
                 "isCareTeamSharingOn" to if (profile.isCareTeamSharingOn) "1" else "0"
             )
-            profile.phone?.let { fields["phone"] = it.trim() }
-            profile.gender?.let { fields["gender"] = it.trim() }
-            profile.address?.let { fields["address"] = it.trim() }
+
+            // Ensure non-blank phone/address/gender values are prioritized, falling back to cached session values
+            val effectivePhone = profile.phone?.trim()?.ifBlank { null } ?: SessionManager.getPhone()
+            val effectiveAddress = profile.address?.trim()?.ifBlank { null } ?: SessionManager.getAddress()
+            val effectiveGender = profile.gender?.trim()?.ifBlank { null } ?: SessionManager.getGender()
+
+            effectivePhone?.let { fields["phone"] = it }
+            effectiveGender?.let { fields["gender"] = it }
+            effectiveAddress?.let { fields["address"] = it }
 
             val response = apiService.updateProfile(fields)
             if (response.success) {
+                val savedProfile = profile.copy(
+                    phone = effectivePhone,
+                    address = effectiveAddress,
+                    gender = effectiveGender
+                )
                 // Update local session
                 SessionManager.saveUserProfileDetails(
-                    phone = profile.phone,
-                    gender = profile.gender,
-                    address = profile.address,
+                    phone = effectivePhone,
+                    gender = effectiveGender,
+                    address = effectiveAddress,
                     photoUrl = profile.photoUrl,
                     dob = profile.dateOfBirth,
                     bloodGroup = profile.bloodGroup
                 )
-                emit(Result.success(profile))
+                emit(Result.success(savedProfile))
             } else {
                 emit(Result.failure(Exception(response.message ?: "Failed to save profile")))
             }

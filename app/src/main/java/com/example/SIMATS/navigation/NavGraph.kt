@@ -206,11 +206,15 @@ fun AppNavHost() {
         NotificationNavigationHolder.pendingRoute.collect { target ->
             if (SessionManager.isLoggedIn()) {
                 val role = SessionManager.getUserRole()
+                if (SelectedPatientHolder.selectedPatientId != null) {
+                    selectedPatientId = SelectedPatientHolder.selectedPatientId
+                    selectedPatientName = SelectedPatientHolder.selectedPatientName
+                }
                 when (target.lowercase().trim()) {
                     "appointments", "appointment" -> {
                         currentScreen = if (role == UserRole.DOCTOR) Screen.DoctorSchedule else Screen.AppointmentsCalendar
                     }
-                    "doctor_advice", "advice", "report_review" -> {
+                    "doctor_advice", "advice", "report_review", "patient_message", "doctor_message", "messages", "message" -> {
                         currentScreen = if (role == UserRole.DOCTOR) Screen.DoctorAdvice else Screen.PatientDoctorAdvice
                     }
                     "doctor_schedule" -> {
@@ -239,6 +243,7 @@ fun AppNavHost() {
                         }
                     }
                 }
+                NotificationNavigationHolder.clear()
             }
         }
     }
@@ -661,7 +666,7 @@ fun AppNavHost() {
                     currentScreen = notificationBackScreen
                 },
                 onNotificationClick = { item ->
-                    when (item.type) {
+                    when (item.safeType) {
                         NotificationType.APPOINTMENT -> {
                             currentScreen = Screen.AppointmentsCalendar
                         }
@@ -727,6 +732,19 @@ fun AppNavHost() {
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
                 onNavigateBack = {
                     currentScreen = Screen.DoctorDashboard
+                },
+                onNotificationClick = { item ->
+                    when (item.safeType) {
+                        NotificationType.APPOINTMENT -> {
+                            currentScreen = Screen.DoctorSchedule
+                        }
+                        NotificationType.REPORT_REVIEW, NotificationType.REMINDER -> {
+                            currentScreen = Screen.DoctorAdvice
+                        }
+                        NotificationType.WEEKLY_DISCOVERY -> {
+                            currentScreen = Screen.DoctorDashboard
+                        }
+                    }
                 },
                 onNavTabSelected = { index ->
                     when (index) {
