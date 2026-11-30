@@ -18,8 +18,8 @@ import org.json.JSONObject
 import java.util.Calendar
 
 object MedicationNotificationScheduler {
-    const val CHANNEL_ID_MEDICATION = "momora_medication_reminders"
-    const val CHANNEL_NAME_MEDICATION = "Prescribed Medication Reminders"
+    const val CHANNEL_ID_MEDICATION = LocalNotificationHelper.CHANNEL_ID_MEDICATION
+    const val CHANNEL_NAME_MEDICATION = LocalNotificationHelper.CHANNEL_NAME_MEDICATION
     const val ACTION_MEDICATION_REMINDER = "com.example.SIMATS.ACTION_MEDICATION_REMINDER"
 
     const val EXTRA_MEDICATION_ID = "extra_medication_id"
@@ -43,31 +43,7 @@ object MedicationNotificationScheduler {
 
     fun createNotificationChannel(context: Context? = null) {
         val ctx = context ?: appContext ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-
-            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val audioAttributes = android.media.AudioAttributes.Builder()
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
-                .build()
-
-            val channel = NotificationChannel(
-                CHANNEL_ID_MEDICATION,
-                CHANNEL_NAME_MEDICATION,
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Daily medication dose reminders for pregnant patients"
-                enableLights(true)
-                lightColor = android.graphics.Color.argb(255, 124, 77, 255)
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 300, 200, 300)
-                setSound(soundUri, audioAttributes)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-                setShowBadge(true)
-            }
-            manager.createNotificationChannel(channel)
-        }
+        LocalNotificationHelper.createNotificationChannel(ctx)
     }
 
     fun isNotificationPermissionGranted(context: Context? = null): Boolean {

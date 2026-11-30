@@ -21,10 +21,24 @@ import com.example.SIMATS.data.model.UserRole
 
 object LocalNotificationHelper {
     const val CHANNEL_ID_LEGACY = "momora_alerts"
-    const val CHANNEL_ID_HEADS_UP = "momora_heads_up_alerts"
-    const val CHANNEL_ID = CHANNEL_ID_HEADS_UP
-    const val CHANNEL_NAME_LEGACY = "Momora Standard Alerts"
+    const val CHANNEL_NAME_LEGACY = "Momora AI Alerts"
+    const val CHANNEL_ID_HEADS_UP_LEGACY = "momora_heads_up_alerts"
+    const val CHANNEL_NAME_HEADS_UP_LEGACY = "Momora AI Priority Alerts"
+
+    // Versioned HIGH Importance Channels for Android Heads-Up Popup Notifications
+    const val CHANNEL_ID_MEDICATION = "momora_medication_channel_v2"
+    const val CHANNEL_NAME_MEDICATION = "Momora Medication Reminders"
+
+    const val CHANNEL_ID_MESSAGES = "momora_messages_channel_v2"
+    const val CHANNEL_NAME_MESSAGES = "Momora Messages & Consultations"
+
+    const val CHANNEL_ID_APPOINTMENTS = "momora_appointments_channel_v2"
+    const val CHANNEL_NAME_APPOINTMENTS = "Momora Appointment Alerts"
+
+    const val CHANNEL_ID_HEADS_UP = "momora_heads_up_alerts_v2"
     const val CHANNEL_NAME_HEADS_UP = "Momora Priority Alerts"
+
+    const val CHANNEL_ID = CHANNEL_ID_HEADS_UP
     const val CHANNEL_NAME = CHANNEL_NAME_HEADS_UP
     const val NOTIFICATION_ID_ADMIN_ALERT = 1001
 
@@ -47,7 +61,7 @@ object LocalNotificationHelper {
                 .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
                 .build()
 
-            // 1. Preserve existing legacy channel without deletion for backward compatibility
+            // 1. Preserve legacy channels
             val legacyChannel = NotificationChannel(
                 CHANNEL_ID_LEGACY,
                 CHANNEL_NAME_LEGACY,
@@ -57,7 +71,58 @@ object LocalNotificationHelper {
             }
             manager.createNotificationChannel(legacyChannel)
 
-            // 2. New dedicated HIGH importance channel for pop-up heads-up banners
+            // 2. High-Importance Medication Channel (Heads-Up)
+            val medChannel = NotificationChannel(
+                CHANNEL_ID_MEDICATION,
+                CHANNEL_NAME_MEDICATION,
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Medication dose reminders and administration alerts"
+                enableLights(true)
+                lightColor = android.graphics.Color.argb(255, 124, 77, 255)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 200, 300)
+                setSound(soundUri, audioAttributes)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+            }
+            manager.createNotificationChannel(medChannel)
+
+            // 3. High-Importance Messages & Advice Channel (Heads-Up)
+            val messagesChannel = NotificationChannel(
+                CHANNEL_ID_MESSAGES,
+                CHANNEL_NAME_MESSAGES,
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Clinical patient-doctor messaging and advice alerts"
+                enableLights(true)
+                lightColor = android.graphics.Color.argb(255, 124, 77, 255)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 150, 250)
+                setSound(soundUri, audioAttributes)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+            }
+            manager.createNotificationChannel(messagesChannel)
+
+            // 4. High-Importance Appointments Channel (Heads-Up)
+            val apptChannel = NotificationChannel(
+                CHANNEL_ID_APPOINTMENTS,
+                CHANNEL_NAME_APPOINTMENTS,
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Maternity clinic appointments and scheduling alerts"
+                enableLights(true)
+                lightColor = android.graphics.Color.argb(255, 124, 77, 255)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 200, 250)
+                setSound(soundUri, audioAttributes)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
+            }
+            manager.createNotificationChannel(apptChannel)
+
+            // 5. High-Importance General Heads-Up Priority Channel
             val headsUpChannel = NotificationChannel(
                 CHANNEL_ID_HEADS_UP,
                 CHANNEL_NAME_HEADS_UP,
@@ -74,6 +139,102 @@ object LocalNotificationHelper {
             }
             manager.createNotificationChannel(headsUpChannel)
         }
+    }
+
+    fun postHeadsUpNotification(
+        context: Context,
+        title: String,
+        subtitle: String,
+        targetScreen: String = "notifications",
+        targetRole: String? = null,
+        notificationId: String = System.currentTimeMillis().toString(),
+        type: String = "REMINDER",
+        patientId: String? = null,
+        patientName: String? = null
+    ) {
+        createNotificationChannel(context)
+
+        // Security check: if user is logged in, ensure role matches
+        if (SessionManager.isLoggedIn()) {
+            val currentRole = SessionManager.getUserRole()
+            if (!targetRole.isNullOrBlank()) {
+                val matches = when (currentRole) {
+                    UserRole.PATIENT -> targetRole.equals("patient", ignoreCase = true)
+                    UserRole.DOCTOR -> targetRole.equals("doctor", ignoreCase = true)
+                    UserRole.ADMIN -> targetRole.equals("admin", ignoreCase = true)
+                }
+                if (!matches) return
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPermission) return
+        }
+
+        val channelId = when {
+            type.contains("MEDICATION", ignoreCase = true) || targetScreen.equals("medication", ignoreCase = true) -> CHANNEL_ID_MEDICATION
+            type.contains("APPOINTMENT", ignoreCase = true) || targetScreen.equals("appointments", ignoreCase = true) || targetScreen.equals("doctor_schedule", ignoreCase = true) -> CHANNEL_ID_APPOINTMENTS
+            type.contains("MESSAGE", ignoreCase = true) || type.contains("REPORT_REVIEW", ignoreCase = true) || targetScreen.contains("advice", ignoreCase = true) || targetScreen.contains("message", ignoreCase = true) -> CHANNEL_ID_MESSAGES
+            else -> CHANNEL_ID_HEADS_UP
+        }
+
+        val category = when (channelId) {
+            CHANNEL_ID_MEDICATION -> NotificationCompat.CATEGORY_REMINDER
+            CHANNEL_ID_APPOINTMENTS -> NotificationCompat.CATEGORY_EVENT
+            CHANNEL_ID_MESSAGES -> NotificationCompat.CATEGORY_MESSAGE
+            else -> NotificationCompat.CATEGORY_MESSAGE
+        }
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("extra_target_screen", targetScreen)
+            putExtra("extra_notification_id", notificationId)
+            putExtra("extra_role", targetRole)
+            if (!patientId.isNullOrBlank()) {
+                putExtra("extra_patient_id", patientId)
+                putExtra("patient_id", patientId)
+            }
+            if (!patientName.isNullOrBlank()) {
+                putExtra("extra_patient_name", patientName)
+                putExtra("patient_name", patientName)
+            }
+        }
+
+        val requestCode = (notificationId.hashCode() and 0x7FFFFFFF)
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val vibrationPattern = longArrayOf(0, 300, 200, 300)
+
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_bell)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(category)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSound(soundUri)
+            .setVibrate(vibrationPattern)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        try {
+            val notificationManager = NotificationManagerCompat.from(context)
+            notificationManager.notify(requestCode, notification)
+        } catch (_: SecurityException) {
+        } catch (_: Exception) {}
     }
 
     fun postAdminAlertIfNeeded(notifications: List<NotificationItem>) {

@@ -59,6 +59,18 @@ class MainActivity : ComponentActivity() {
 
     private fun handleNotificationIntent(intent: Intent?) {
         val targetScreen = intent?.getStringExtra(MomoraFirebaseMessagingService.EXTRA_TARGET_SCREEN)
+            ?: intent?.getStringExtra("extra_target_screen")
+            ?: intent?.getStringExtra("screen")
+        val patientId = intent?.getStringExtra("extra_patient_id")
+            ?: intent?.getStringExtra("patient_id")
+        val patientName = intent?.getStringExtra("extra_patient_name")
+            ?: intent?.getStringExtra("patient_name")
+
+        if (!patientId.isNullOrBlank()) {
+            com.example.SIMATS.navigation.SelectedPatientHolder.selectedPatientId = patientId
+            com.example.SIMATS.navigation.SelectedPatientHolder.selectedPatientName = patientName
+        }
+
         if (!targetScreen.isNullOrBlank()) {
             NotificationNavigationHolder.postTargetScreen(targetScreen)
         }
