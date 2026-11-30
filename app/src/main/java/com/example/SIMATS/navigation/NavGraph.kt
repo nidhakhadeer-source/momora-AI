@@ -358,6 +358,7 @@ fun AppNavHost() {
             val homeViewModel: HomeViewModel = viewModel()
             LaunchedEffect(currentScreen) {
                 homeViewModel.onEvent(HomeUiEvent.OnRetryClicked)
+                homeViewModel.refreshProfile()
             }
             HomeScreen(
                 viewModel = homeViewModel,
@@ -371,6 +372,9 @@ fun AppNavHost() {
                 onNotificationClick = {
                     notificationBackScreen = Screen.Home
                     currentScreen = Screen.Notifications
+                },
+                onProfileClick = {
+                    currentScreen = Screen.Profile
                 },
                 onViewAllDailyCareClick = { currentScreen = Screen.Medication },
                 onMedicationClick = { currentScreen = Screen.Medication },
