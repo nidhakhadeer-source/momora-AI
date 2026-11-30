@@ -3,6 +3,7 @@ package com.example.SIMATS.ui.home
 sealed interface HomeUiEvent {
     data class OnNavTabSelected(val index: Int) : HomeUiEvent
     data object OnNotificationClicked : HomeUiEvent
+    data object OnProfileClicked : HomeUiEvent
     data object OnPregnancyDetailsClicked : HomeUiEvent
     data object OnBloodPressureCardClicked : HomeUiEvent
     data object OnWeightCardClicked : HomeUiEvent
