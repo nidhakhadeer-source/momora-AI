@@ -1,10 +1,14 @@
 import os
 import re
+import io
+import json
+import base64
+import wave
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 import requests
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, status, UploadFile, File, Request
 from pydantic import BaseModel, Field
 
 # Load environment variables if .env exists
@@ -105,15 +109,17 @@ class UserContext(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    message: str = Field(
-        ...,
-        min_length=1,
-        max_length=4000,
+    message: Optional[str] = Field(
+        None,
         description="User message for Momora AI"
     )
     image: Optional[str] = Field(
         None,
         description="Base64-encoded image string or image data URI"
+    )
+    audio: Optional[str] = Field(
+        None,
+        description="Base64-encoded audio WAV string or audio data URI"
     )
     user_context: Optional[UserContext] = Field(
         None,
@@ -125,6 +131,67 @@ class ChatResponse(BaseModel):
     success: bool
     model: str
     answer: str
+    transcription: Optional[str] = None
+
+
+class TranscribeRequest(BaseModel):
+    audio: Optional[str] = None
+    audio_base64: Optional[str] = None
+    file_path: Optional[str] = None
+
+
+class TranscribeResponse(BaseModel):
+    success: bool
+    text: str
+    error: Optional[str] = None
+
+
+_vosk_model = None
+
+def get_vosk_model():
+    global _vosk_model
+    if _vosk_model is None:
+        try:
+            import vosk
+            _vosk_model = vosk.Model(lang="en-us")
+        except Exception as e:
+            print(f"Warning: Failed to load Vosk model: {e}")
+            _vosk_model = None
+    return _vosk_model
+
+
+def transcribe_wav_bytes(wav_bytes: bytes) -> Dict[str, Any]:
+    model = get_vosk_model()
+    if model is None:
+        return {"success": False, "text": "", "error": "Speech recognition model not loaded"}
+
+    try:
+        import vosk, json, wave
+        # Try reading standard WAV with wave module
+        try:
+            wf = wave.open(io.BytesIO(wav_bytes), "rb")
+            sample_rate = wf.getframerate()
+            rec = vosk.KaldiRecognizer(model, sample_rate)
+            rec.SetWords(False)
+            while True:
+                data = wf.readframes(4000)
+                if len(data) == 0:
+                    break
+                rec.AcceptWaveform(data)
+            wf.close()
+            res = json.loads(rec.FinalResult())
+            text = (res.get("text") or "").strip()
+            return {"success": True, "text": text}
+        except Exception:
+            # Fallback: assume raw 16kHz 16-bit mono PCM
+            rec = vosk.KaldiRecognizer(model, 16000)
+            rec.SetWords(False)
+            rec.AcceptWaveform(wav_bytes)
+            res = json.loads(rec.FinalResult())
+            text = (res.get("text") or "").strip()
+            return {"success": True, "text": text}
+    except Exception as e:
+        return {"success": False, "text": "", "error": str(e)}
 
 
 def is_baby_dev_query(query: str) -> bool:
@@ -398,8 +465,64 @@ async def health_check():
     }
 
 
+@app.post("/transcribe", response_model=TranscribeResponse)
+async def transcribe_audio(
+    request: Request,
+    file: Optional[UploadFile] = File(None)
+):
+    audio_bytes = None
+    if file is not None:
+        audio_bytes = await file.read()
+    else:
+        try:
+            body = await request.json()
+            raw = body.get("audio_base64") or body.get("audio")
+            if raw:
+                if "base64," in raw:
+                    raw = raw.split("base64,")[1]
+                audio_bytes = base64.b64decode(raw)
+            elif body.get("file_path") and os.path.exists(body["file_path"]):
+                with open(body["file_path"], "rb") as f:
+                    audio_bytes = f.read()
+        except Exception:
+            pass
+
+    if not audio_bytes or len(audio_bytes) == 0:
+        return TranscribeResponse(success=False, text="", error="No audio data received")
+
+    result = transcribe_wav_bytes(audio_bytes)
+    return TranscribeResponse(
+        success=result.get("success", False),
+        text=result.get("text", ""),
+        error=result.get("error")
+    )
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
+    transcribed_text = None
+    if not (request.message and request.message.strip()) and request.audio and request.audio.strip():
+        raw_audio_b64 = request.audio.strip()
+        if "base64," in raw_audio_b64:
+            raw_audio_b64 = raw_audio_b64.split("base64,")[1].strip()
+        try:
+            audio_bytes = base64.b64decode(raw_audio_b64)
+            tr = transcribe_wav_bytes(audio_bytes)
+            if tr.get("success") and tr.get("text"):
+                request.message = tr.get("text")
+                transcribed_text = tr.get("text")
+        except Exception as e:
+            print(f"Warning: Failed to transcribe audio in /chat: {e}")
+
+    if not (request.message and request.message.strip()):
+        if request.image and request.image.strip():
+            request.message = "Please analyze this image and explain any pregnancy considerations."
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Either a text query, speech recording, or image is required"
+            )
+
     # Route to genuine vision-capable model (llava-phi3) if image is attached
     if request.image and request.image.strip():
         raw_b64 = request.image.strip()
