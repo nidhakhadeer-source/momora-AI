@@ -734,14 +734,14 @@ fun HomeScreenContent(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Doctor advice",
+                                    text = "Contact My Doctor",
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "View clinical guidance & care plans from your doctor",
+                                    text = "Clinical advice, messaging & report sharing",
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

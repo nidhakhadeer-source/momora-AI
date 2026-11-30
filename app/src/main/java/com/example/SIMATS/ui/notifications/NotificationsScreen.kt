@@ -408,14 +408,15 @@ private fun NotificationCardItem(
     item: NotificationItem,
     onClick: () -> Unit
 ) {
-    val cardBg = when (item.type) {
+    val notifType = item.safeType
+    val cardBg = when (notifType) {
         NotificationType.APPOINTMENT -> Color(0xFFF4ECF8)
         NotificationType.REMINDER -> MomoraPinkCircleBg
         NotificationType.REPORT_REVIEW -> MomoraMintBadgeBg
         NotificationType.WEEKLY_DISCOVERY -> Color.White
     }
 
-    val iconBg = when (item.type) {
+    val iconBg = when (notifType) {
         NotificationType.APPOINTMENT -> Color(0xFFEDE4F0)
         NotificationType.REMINDER -> Color(0xFFF8E2E8)
         NotificationType.REPORT_REVIEW -> Color(0xFFD4EFE3)
@@ -431,7 +432,7 @@ private fun NotificationCardItem(
             .background(cardBg)
             .border(
                 1.dp,
-                if (item.type == NotificationType.WEEKLY_DISCOVERY) Color(0xFFEFE8F4) else Color.Transparent,
+                if (notifType == NotificationType.WEEKLY_DISCOVERY) Color(0xFFEFE8F4) else Color.Transparent,
                 RoundedCornerShape(16.dp)
             )
             .clickable { onClick() }
@@ -453,7 +454,7 @@ private fun NotificationCardItem(
                         .background(iconBg),
                     contentAlignment = Alignment.Center
                 ) {
-                    when (item.type) {
+                    when (notifType) {
                         NotificationType.APPOINTMENT -> CalendarIcon(color = MomoraPurplePrimary, modifier = Modifier.size(16.dp))
                         NotificationType.REMINDER -> PillCapsuleIcon(color = MomoraPurplePrimary, modifier = Modifier.size(16.dp))
                         NotificationType.REPORT_REVIEW -> DocumentIcon(color = MomoraMintBadgeText, modifier = Modifier.size(16.dp))

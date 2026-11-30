@@ -1,5 +1,6 @@
 package com.example.SIMATS.ui.doctornotifications
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,9 +66,14 @@ fun DoctorNotificationsScreen(
     modifier: Modifier = Modifier,
     selectedNavIndex: Int = 0,
     onNavigateBack: () -> Unit = {},
+    onNotificationClick: (NotificationItem) -> Unit = {},
     onNavTabSelected: (Int) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+
+    BackHandler {
+        onNavigateBack()
+    }
 
     DoctorNotificationsScreenContent(
         modifier = modifier,
@@ -75,7 +81,10 @@ fun DoctorNotificationsScreen(
         selectedNavIndex = selectedNavIndex,
         onFilterTabSelected = { index -> viewModel.onEvent(NotificationsUiEvent.OnFilterTabSelected(index)) },
         onMarkAllReadClick = { viewModel.onEvent(NotificationsUiEvent.OnMarkAllReadClicked) },
-        onNotificationItemClick = { id -> viewModel.onEvent(NotificationsUiEvent.OnNotificationItemClicked(id)) },
+        onNotificationItemClick = { item ->
+            viewModel.onEvent(NotificationsUiEvent.OnNotificationItemClicked(item.id))
+            onNotificationClick(item)
+        },
         onRetryClick = { viewModel.onEvent(NotificationsUiEvent.OnRetryClicked) },
         onBackClick = onNavigateBack,
         onNavTabSelected = onNavTabSelected
@@ -89,7 +98,7 @@ fun DoctorNotificationsScreenContent(
     selectedNavIndex: Int = 0,
     onFilterTabSelected: (Int) -> Unit = {},
     onMarkAllReadClick: () -> Unit = {},
-    onNotificationItemClick: (String) -> Unit = {},
+    onNotificationItemClick: (NotificationItem) -> Unit = {},
     onRetryClick: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onNavTabSelected: (Int) -> Unit = {}
@@ -321,7 +330,7 @@ fun DoctorNotificationsScreenContent(
                         displayNotifications.forEach { item ->
                             DoctorNotificationCardItem(
                                 item = item,
-                                onClick = { onNotificationItemClick(item.id) }
+                                onClick = { onNotificationItemClick(item) }
                             )
                         }
                     }
@@ -373,15 +382,17 @@ private fun DoctorNotificationCardItem(
     onClick: () -> Unit
 ) {
     val isDark = ThemeManager.isDarkTheme()
+    val notifType = item.safeType
+
     val cardBg = if (isDark) {
-        when (item.type) {
+        when (notifType) {
             NotificationType.APPOINTMENT -> Color(0xFF28212F)
             NotificationType.REMINDER -> Color(0xFF332029)
             NotificationType.REPORT_REVIEW -> Color(0xFF1B2E26)
             NotificationType.WEEKLY_DISCOVERY -> Color(0xFF1F1A24)
         }
     } else {
-        when (item.type) {
+        when (notifType) {
             NotificationType.APPOINTMENT -> Color(0xFFF4ECF8)
             NotificationType.REMINDER -> MomoraPinkCircleBg
             NotificationType.REPORT_REVIEW -> MomoraMintBadgeBg
@@ -390,14 +401,14 @@ private fun DoctorNotificationCardItem(
     }
 
     val iconBg = if (isDark) {
-        when (item.type) {
+        when (notifType) {
             NotificationType.APPOINTMENT -> Color(0xFF3B2E45)
             NotificationType.REMINDER -> Color(0xFF452230)
             NotificationType.REPORT_REVIEW -> Color(0xFF204234)
             NotificationType.WEEKLY_DISCOVERY -> Color(0xFF2E2435)
         }
     } else {
-        when (item.type) {
+        when (notifType) {
             NotificationType.APPOINTMENT -> Color(0xFFEDE4F0)
             NotificationType.REMINDER -> Color(0xFFF8E2E8)
             NotificationType.REPORT_REVIEW -> Color(0xFFD4EFE3)
@@ -405,7 +416,7 @@ private fun DoctorNotificationCardItem(
         }
     }
 
-    val tagColor = when (item.type) {
+    val tagColor = when (notifType) {
         NotificationType.REPORT_REVIEW -> MomoraMintBadgeText
         else -> if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary
     }
@@ -417,7 +428,7 @@ private fun DoctorNotificationCardItem(
             .background(cardBg)
             .border(
                 1.dp,
-                if (isDark) Color(0xFF332A3B) else if (item.type == NotificationType.WEEKLY_DISCOVERY) Color(0xFFEFE8F4) else Color.Transparent,
+                if (isDark) Color(0xFF332A3B) else if (notifType == NotificationType.WEEKLY_DISCOVERY) Color(0xFFEFE8F4) else Color.Transparent,
                 RoundedCornerShape(16.dp)
             )
             .clickable { onClick() }
@@ -439,7 +450,7 @@ private fun DoctorNotificationCardItem(
                         .background(iconBg),
                     contentAlignment = Alignment.Center
                 ) {
-                    when (item.type) {
+                    when (notifType) {
                         NotificationType.APPOINTMENT -> CalendarIcon(color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary, modifier = Modifier.size(16.dp))
                         NotificationType.REMINDER -> PillCapsuleIcon(color = if (isDark) Color(0xFFD4B3DC) else MomoraPurplePrimary, modifier = Modifier.size(16.dp))
                         NotificationType.REPORT_REVIEW -> DocumentIcon(color = MomoraMintBadgeText, modifier = Modifier.size(16.dp))
