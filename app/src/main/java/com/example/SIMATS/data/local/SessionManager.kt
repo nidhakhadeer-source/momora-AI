@@ -66,6 +66,9 @@ object SessionManager {
     private val _doctorPhotoFlow = MutableStateFlow<String?>(null)
     val doctorPhotoFlow: StateFlow<String?> = _doctorPhotoFlow.asStateFlow()
 
+    private val _patientPhotoFlow = MutableStateFlow<String?>(null)
+    val patientPhotoFlow: StateFlow<String?> = _patientPhotoFlow.asStateFlow()
+
     private val _sessionExpiredEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val sessionExpiredEvent: SharedFlow<Unit> = _sessionExpiredEvent.asSharedFlow()
 
@@ -97,6 +100,7 @@ object SessionManager {
                 remoteUrl
             }
             _doctorPhotoFlow.value = effectivePhoto
+            _patientPhotoFlow.value = remoteUrl
         }
     }
 
@@ -242,6 +246,7 @@ object SessionManager {
                 .commit()
         }
         _doctorPhotoFlow.value = getDoctorPhoto()
+        _patientPhotoFlow.value = url
     }
 
     fun getDoctorPhoto(): String? {
@@ -282,7 +287,10 @@ object SessionManager {
         if (!phone.isNullOrBlank()) memPhone = phone
         if (!gender.isNullOrBlank()) memGender = gender
         if (!address.isNullOrBlank()) memAddress = address
-        if (!photoUrl.isNullOrBlank()) memPhotoUrl = photoUrl
+        if (!photoUrl.isNullOrBlank()) {
+            memPhotoUrl = photoUrl
+            _patientPhotoFlow.value = photoUrl
+        }
         if (!dob.isNullOrBlank()) memDob = dob
         if (!bloodGroup.isNullOrBlank()) memBloodGroup = bloodGroup
 
@@ -327,6 +335,7 @@ object SessionManager {
         memPhotoUrl = null
         memDoctorLocalPhotoPath = null
         _doctorPhotoFlow.value = null
+        _patientPhotoFlow.value = null
         memRole = UserRole.PATIENT
         sharedPreferences?.let { prefs ->
             prefs.edit()
