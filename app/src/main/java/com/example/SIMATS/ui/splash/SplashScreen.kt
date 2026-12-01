@@ -65,6 +65,13 @@ fun SplashScreen(
         viewModel.onEvent(SplashUiEvent.OnCheckAuthState)
     }
 
+    LaunchedEffect(uiState) {
+        val state = (uiState as? SplashUiState.Success)?.authState
+        if (state is UserAuthState.SessionExpired) {
+            onNavigateNext(state)
+        }
+    }
+
     // Never navigate automatically. Wait for user tap.
     val hasValidSession = if (uiState is SplashUiState.Success) {
         (uiState as SplashUiState.Success).authState is UserAuthState.Authenticated
