@@ -3,24 +3,31 @@ package com.example.SIMATS.data.local
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.SIMATS.data.model.UserRole
+import com.example.SIMATS.data.remote.RetrofitClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
 object SessionManager {
+    const val SESSION_EXPIRED_MESSAGE = "Your session has expired. Please log in again."
+
     private const val PREF_NAME = "momora_session_pref"
     private const val KEY_TOKEN = "key_auth_token"
     private const val KEY_USER_ID = "key_user_id"
     private const val KEY_NAME = "key_user_name"
     private const val KEY_EMAIL = "key_user_email"
     private const val KEY_ROLE = "key_user_role"
+    private const val KEY_LAST_ROLE = "key_last_authenticated_role"
     private const val KEY_PATIENT_CODE = "key_patient_code"
     private const val KEY_DOCTOR_NAME = "key_doctor_name"
     private const val KEY_EXPIRES_AT = "key_auth_expires_at"
@@ -69,12 +76,39 @@ object SessionManager {
     private val _patientPhotoFlow = MutableStateFlow<String?>(null)
     val patientPhotoFlow: StateFlow<String?> = _patientPhotoFlow.asStateFlow()
 
-    private val _sessionExpiredEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val sessionExpiredEvent: SharedFlow<Unit> = _sessionExpiredEvent.asSharedFlow()
+    private val _sessionExpiredEvent = MutableSharedFlow<UserRole>(extraBufferCapacity = 1)
+    val sessionExpiredEvent: SharedFlow<UserRole> = _sessionExpiredEvent.asSharedFlow()
+
+    @Volatile
+    private var pendingExpiredMessage: String? = null
+
+    fun consumePendingExpiredMessage(): String? {
+        val msg = pendingExpiredMessage
+        pendingExpiredMessage = null
+        return msg
+    }
+
+    fun getLastAuthenticatedRole(): UserRole {
+        val raw = sharedPreferences?.getString(KEY_LAST_ROLE, null)
+            ?: sharedPreferences?.getString(KEY_ROLE, null)
+        return when (raw?.lowercase()?.trim()) {
+            "doctor" -> UserRole.DOCTOR
+            "admin" -> UserRole.ADMIN
+            "patient" -> UserRole.PATIENT
+            else -> memRole
+        }
+    }
+
+    fun expireSessionAndGetRole(): UserRole {
+        val role = getLastAuthenticatedRole()
+        pendingExpiredMessage = SESSION_EXPIRED_MESSAGE
+        clearSession(isExpiration = true)
+        return role
+    }
 
     fun notifySessionExpired() {
-        clearSession()
-        _sessionExpiredEvent.tryEmit(Unit)
+        val role = expireSessionAndGetRole()
+        _sessionExpiredEvent.tryEmit(role)
     }
 
     fun init(context: Context) {
@@ -83,6 +117,19 @@ object SessionManager {
             val savedTheme = sharedPreferences?.getString(KEY_APP_THEME, "SYSTEM") ?: "SYSTEM"
             memAppTheme = savedTheme
             _themeFlow.value = savedTheme
+
+            memToken = sharedPreferences?.getString(KEY_TOKEN, null)
+            memUserId = sharedPreferences?.getInt(KEY_USER_ID, 0) ?: 0
+            memName = sharedPreferences?.getString(KEY_NAME, "") ?: ""
+            memEmail = sharedPreferences?.getString(KEY_EMAIL, "") ?: ""
+            memExpiresAt = sharedPreferences?.getString(KEY_EXPIRES_AT, null)
+            val savedRoleStr = sharedPreferences?.getString(KEY_ROLE, null)
+                ?: sharedPreferences?.getString(KEY_LAST_ROLE, null)
+            memRole = when (savedRoleStr?.lowercase()?.trim()) {
+                "doctor" -> UserRole.DOCTOR
+                "admin" -> UserRole.ADMIN
+                else -> UserRole.PATIENT
+            }
 
             memPhone = sharedPreferences?.getString(KEY_PHONE, null)
             memAddress = sharedPreferences?.getString(KEY_ADDRESS, null)
@@ -134,12 +181,14 @@ object SessionManager {
                 .putString(KEY_NAME, name)
                 .putString(KEY_EMAIL, email)
                 .putString(KEY_ROLE, role)
+                .putString(KEY_LAST_ROLE, role)
                 .putString(KEY_PATIENT_CODE, memPatientCode)
                 .putString(KEY_DOCTOR_NAME, memDoctorName)
                 .putString(KEY_EXPIRES_AT, expiresAt)
                 .putBoolean(KEY_ONBOARDING_COMPLETED, true)
                 .commit()
         }
+        pendingExpiredMessage = null
         FcmTokenManager.syncTokenWithBackend()
         RealtimeNotificationMonitor.onSessionChanged()
     }
@@ -190,17 +239,27 @@ object SessionManager {
         if (expiresAtStr.isNullOrEmpty()) {
             return false
         }
-        val cleanStr = expiresAtStr.replace("T", " ").substringBefore(".")
-        return try {
-            val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
-                timeZone = TimeZone.getDefault()
+        val utcZone = TimeZone.getTimeZone("UTC")
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss"
+        )
+        for (pattern in patterns) {
+            try {
+                val sdf = SimpleDateFormat(pattern, Locale.US).apply {
+                    isLenient = false
+                    timeZone = utcZone
+                }
+                val expiryDate = sdf.parse(expiresAtStr)
+                if (expiryDate != null) {
+                    return System.currentTimeMillis() >= expiryDate.time
+                }
+            } catch (_: Exception) {
             }
-            val expiryDate = sdf.parse(cleanStr)
-            val now = Date()
-            expiryDate != null && expiryDate.before(now)
-        } catch (_: Exception) {
-            false
         }
+        return false
     }
 
     fun isOnboardingCompleted(): Boolean {
@@ -307,22 +366,35 @@ object SessionManager {
         }
     }
 
+    fun hasExpiredSavedSession(): Boolean {
+        val token = getToken()
+        val userId = getUserId()
+        return !token.isNullOrBlank() && userId > 0 && isTokenExpired()
+    }
+
     fun isLoggedIn(): Boolean {
         val token = getToken()
         val userId = getUserId()
         if (token.isNullOrBlank() || userId <= 0) {
             return false
         }
-        if (isTokenExpired()) {
-            clearSession()
-            return false
-        }
-        return true
+        return !isTokenExpired()
     }
 
-    fun clearSession() {
+    fun clearSession(isExpiration: Boolean = false) {
+        val capturedToken = getToken()
         RealtimeNotificationMonitor.stop()
         FcmTokenManager.unregisterToken()
+        if (!capturedToken.isNullOrBlank()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    RetrofitClient.apiService.logout("Bearer $capturedToken")
+                } catch (_: Exception) {}
+            }
+        }
+        if (!isExpiration) {
+            pendingExpiredMessage = null
+        }
         com.example.SIMATS.ui.duedate.PregnancyDataHolder.clear()
         memToken = null
         memUserId = 0
@@ -340,7 +412,7 @@ object SessionManager {
         _patientPhotoFlow.value = null
         memRole = UserRole.PATIENT
         sharedPreferences?.let { prefs ->
-            prefs.edit()
+            val editor = prefs.edit()
                 .remove(KEY_TOKEN)
                 .remove(KEY_USER_ID)
                 .remove(KEY_NAME)
@@ -349,7 +421,6 @@ object SessionManager {
                 .remove(KEY_PATIENT_CODE)
                 .remove(KEY_DOCTOR_NAME)
                 .remove(KEY_EXPIRES_AT)
-                .remove(KEY_ONBOARDING_COMPLETED)
                 .remove(KEY_PHONE)
                 .remove(KEY_GENDER)
                 .remove(KEY_DOB)
@@ -357,7 +428,10 @@ object SessionManager {
                 .remove(KEY_ADDRESS)
                 .remove(KEY_PHOTO_URL)
                 .remove(KEY_DOCTOR_LOCAL_PHOTO_PATH)
-                .commit()
+            if (!isExpiration) {
+                editor.remove(KEY_ONBOARDING_COMPLETED)
+            }
+            editor.commit()
         }
     }
 
