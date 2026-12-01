@@ -15,9 +15,9 @@ object RetrofitClient {
         val original = chain.request()
         val builder = original.newBuilder()
 
-        // Attach bearer token if present
+        // Attach bearer token if present and not already explicitly supplied
         val token = SessionManager.getToken()
-        if (!token.isNullOrBlank()) {
+        if (original.header("Authorization").isNullOrBlank() && !token.isNullOrBlank()) {
             builder.addHeader("Authorization", "Bearer $token")
         }
 
