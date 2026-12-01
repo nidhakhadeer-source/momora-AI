@@ -22,14 +22,26 @@ class AdminDashboardViewModel(
     private val _uiState = MutableStateFlow(
         AdminDashboardUiState(
             adminName = SessionManager.getUserName(),
-            adminPhotoUrl = SessionManager.getPhotoUrl()
+            adminPhotoUrl = SessionManager.getAdminPhoto()
         )
     )
     val uiState: StateFlow<AdminDashboardUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            SessionManager.adminPhotoFlow.collect { photo ->
+                _uiState.value = _uiState.value.copy(adminPhotoUrl = photo)
+            }
+        }
         loadDashboard()
         loadNotifications()
+    }
+
+    fun refreshAdminPhoto() {
+        _uiState.value = _uiState.value.copy(
+            adminPhotoUrl = SessionManager.getAdminPhoto(),
+            adminName = SessionManager.getUserName()
+        )
     }
 
     fun onEvent(event: AdminDashboardUiEvent) {
@@ -55,7 +67,7 @@ class AdminDashboardViewModel(
     }
 
     fun loadDashboard() {
-        val currentPhoto = SessionManager.getPhotoUrl()
+        val currentPhoto = SessionManager.getAdminPhoto()
         val currentName = SessionManager.getUserName()
         _uiState.value = _uiState.value.copy(
             isLoading = true,
@@ -71,7 +83,7 @@ class AdminDashboardViewModel(
                             isLoading = false,
                             errorMessage = null,
                             dashboardData = data,
-                            adminPhotoUrl = SessionManager.getPhotoUrl(),
+                            adminPhotoUrl = SessionManager.getAdminPhoto(),
                             adminName = SessionManager.getUserName()
                         )
                     },

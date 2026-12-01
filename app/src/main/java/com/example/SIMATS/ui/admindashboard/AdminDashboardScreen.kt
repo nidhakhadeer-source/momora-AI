@@ -59,9 +59,11 @@ import androidx.compose.ui.unit.sp
 import com.example.SIMATS.data.local.SessionManager
 import com.example.SIMATS.data.model.AdminDashboardData
 import com.example.SIMATS.data.model.NotificationItem
+import com.example.SIMATS.data.remote.RetrofitClient
 import com.example.SIMATS.data.repository.NotificationStateManager
 import com.example.SIMATS.ui.components.formatErrorMessage
 import com.example.SIMATS.ui.theme.MomoraPurplePrimary
+import com.example.SIMATS.ui.theme.ThemeManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -224,7 +226,7 @@ fun AdminDashboardScreenContent(
 
                 // Admin Profile Photo / Initials button
                 AdminTopBarAvatar(
-                    photoUrl = uiState.adminPhotoUrl,
+                    photoUrl = uiState.adminPhotoUrl ?: SessionManager.getAdminPhoto(),
                     name = uiState.adminName,
                     onClick = { safeNavigate(onProfileClick) }
                 )
@@ -667,6 +669,7 @@ private fun AdminTopBarAvatar(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var imageBitmap by remember(photoUrl) { mutableStateOf<ImageBitmap?>(null) }
 
     val initials = remember(name) {
@@ -674,20 +677,52 @@ private fun AdminTopBarAvatar(
         when {
             parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
             parts.size == 1 && parts[0].isNotEmpty() -> parts[0].first().uppercaseChar().toString()
-            else -> "A"
+            else -> "AM"
         }
     }
 
     LaunchedEffect(photoUrl) {
-        if (!photoUrl.isNullOrBlank()) {
-            withContext(Dispatchers.IO) {
+        val resolvedSource = if (!photoUrl.isNullOrBlank()) {
+            photoUrl
+        } else {
+            val userId = SessionManager.getUserId().takeIf { it > 0 } ?: 0
+            val userFiles = context.filesDir.listFiles()
+                ?.filter {
+                    it.isFile && it.length() > 0L && (
+                        it.name.startsWith("admin_profile_photo_${userId}_") ||
+                            it.name == "admin_profile_photo.jpg"
+                        )
+                }
+                ?.sortedByDescending { it.lastModified() }
+            userFiles?.firstOrNull()?.absolutePath?.also { foundPath ->
+                SessionManager.setAdminPhoto(foundPath)
+            }
+        }
+
+        if (!resolvedSource.isNullOrBlank()) {
+            val decoded = withContext(Dispatchers.IO) {
                 try {
-                    val file = File(photoUrl)
-                    if (file.exists()) {
-                        val bmp = BitmapFactory.decodeFile(file.absolutePath)
-                        imageBitmap = bmp?.asImageBitmap()
-                    } else if (photoUrl.startsWith("http://") || photoUrl.startsWith("https://")) {
-                        val conn = URL(photoUrl).openConnection() as HttpURLConnection
+                    val localPath = resolvedSource.removePrefix("file://")
+                    val file = File(localPath)
+                    if (file.exists() && file.isFile) {
+                        BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                    } else {
+                        val normalizedUrl = when {
+                            resolvedSource.startsWith("http://localhost/", ignoreCase = true) ||
+                                resolvedSource.startsWith("http://127.0.0.1/", ignoreCase = true) ||
+                                resolvedSource.startsWith("http://10.0.2.2/", ignoreCase = true) -> {
+                                val afterHost = resolvedSource.substringAfter("://").substringAfter("/")
+                                val relative = if (afterHost.startsWith("momora-AI/", ignoreCase = true)) {
+                                    afterHost.removePrefix("momora-AI/")
+                                } else {
+                                    afterHost
+                                }
+                                RetrofitClient.BASE_URL.trimEnd('/') + "/" + relative.trimStart('/')
+                            }
+                            resolvedSource.startsWith("http://") || resolvedSource.startsWith("https://") -> resolvedSource
+                            else -> RetrofitClient.BASE_URL.trimEnd('/') + "/" + resolvedSource.trimStart('/')
+                        }
+                        val conn = URL(normalizedUrl).openConnection() as HttpURLConnection
                         conn.connectTimeout = 8000
                         conn.readTimeout = 8000
                         conn.setRequestProperty("ngrok-skip-browser-warning", "true")
@@ -698,23 +733,33 @@ private fun AdminTopBarAvatar(
                         conn.connect()
                         if (conn.responseCode in 200..299) {
                             conn.inputStream.use { stream ->
-                                val bmp = BitmapFactory.decodeStream(stream)
-                                imageBitmap = bmp?.asImageBitmap()
+                                BitmapFactory.decodeStream(stream)?.asImageBitmap()
                             }
+                        } else {
+                            null
                         }
                     }
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                    null
+                }
             }
+            imageBitmap = decoded
         } else {
             imageBitmap = null
         }
+    }
+
+    val avatarBackground = if (ThemeManager.isDarkTheme()) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        Color(0xFFF4ECF8)
     }
 
     Box(
         modifier = modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(avatarBackground)
             .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
@@ -732,7 +777,7 @@ private fun AdminTopBarAvatar(
         } else {
             Text(
                 text = initials,
-                fontSize = 14.sp,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )

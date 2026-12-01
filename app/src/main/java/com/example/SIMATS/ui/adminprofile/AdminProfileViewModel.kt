@@ -25,7 +25,7 @@ class AdminProfileViewModel(
             email = SessionManager.getUserEmail(),
             phone = SessionManager.getPhone() ?: "",
             role = "Administrator",
-            photoUrl = SessionManager.getPhotoUrl(),
+            photoUrl = SessionManager.getAdminPhoto(),
             appTheme = ThemeManager.getTheme()
         )
     )
@@ -36,6 +36,11 @@ class AdminProfileViewModel(
         viewModelScope.launch {
             ThemeManager.themeFlow.collect { theme ->
                 _uiState.value = _uiState.value.copy(appTheme = theme)
+            }
+        }
+        viewModelScope.launch {
+            SessionManager.adminPhotoFlow.collect { photo ->
+                _uiState.value = _uiState.value.copy(photoUrl = photo)
             }
         }
     }
@@ -115,7 +120,7 @@ class AdminProfileViewModel(
         val sessionName = SessionManager.getUserName()
         val sessionEmail = SessionManager.getUserEmail()
         val sessionPhone = SessionManager.getPhone() ?: ""
-        val sessionPhoto = SessionManager.getPhotoUrl()
+        val sessionPhoto = SessionManager.getAdminPhoto()
 
         _uiState.value = _uiState.value.copy(
             fullName = sessionName.ifBlank { _uiState.value.fullName },
@@ -148,7 +153,17 @@ class AdminProfileViewModel(
 
     private fun saveAdminPhoto(uri: Uri, context: Context) {
         try {
-            val photoFile = File(context.filesDir, "admin_profile_photo.jpg")
+            // Remove older cached admin photo files so every update gets a unique path
+            context.filesDir.listFiles()?.forEach { file ->
+                if (file.name.startsWith("admin_profile_photo") && file.name.endsWith(".jpg")) {
+                    file.delete()
+                }
+            }
+            val userId = SessionManager.getUserId().takeIf { it > 0 } ?: 0
+            val photoFile = File(
+                context.filesDir,
+                "admin_profile_photo_${userId}_${System.currentTimeMillis()}.jpg"
+            )
             context.contentResolver.openInputStream(uri)?.use { input ->
                 photoFile.outputStream().use { output ->
                     input.copyTo(output)
@@ -156,7 +171,7 @@ class AdminProfileViewModel(
             }
             if (photoFile.exists()) {
                 val path = photoFile.absolutePath
-                SessionManager.setPhotoUrl(path)
+                SessionManager.setAdminPhoto(path)
                 _uiState.value = _uiState.value.copy(
                     photoUrl = path,
                     localPhotoUri = uri,

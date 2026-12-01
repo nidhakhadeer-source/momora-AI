@@ -9,6 +9,8 @@ data class NotificationNavTarget(
     val patientId: String? = null,
     val patientName: String? = null,
     val doctorId: String? = null,
+    val appointmentId: String? = null,
+    val appointmentDate: String? = null,
     val notificationId: String? = null,
     val targetRole: String? = null,
     val recipientUserId: Int? = null,

@@ -1,5 +1,8 @@
 package com.example.SIMATS.ui.calendar
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,13 +30,19 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +77,14 @@ fun AppointmentsCalendarScreen(
     onNavTabSelected: (Int) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+
+    LaunchedEffect(uiState.actionMessage) {
+        uiState.actionMessage?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            viewModel.onEvent(AppointmentsCalendarUiEvent.OnClearActionMessage)
+        }
+    }
 
     AppointmentsCalendarScreenContent(
         modifier = modifier,
@@ -77,6 +94,12 @@ fun AppointmentsCalendarScreen(
         onDateSelected = { day -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnDateSelected(day)) },
         onTimeSlotSelected = { slot -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnTimeSlotSelected(slot)) },
         onConfirmAppointmentClick = { viewModel.onEvent(AppointmentsCalendarUiEvent.OnConfirmAppointmentClicked) },
+        onRescheduleUpcoming = { id, newDate, newTime ->
+            viewModel.onEvent(AppointmentsCalendarUiEvent.OnRescheduleUpcomingAppointment(id, newDate, newTime))
+        },
+        onCancelUpcoming = { id ->
+            viewModel.onEvent(AppointmentsCalendarUiEvent.OnCancelUpcomingAppointment(id))
+        },
         onDismissConfirmationDialog = { viewModel.onEvent(AppointmentsCalendarUiEvent.OnDismissConfirmationDialog) },
         onNextMonthClick = { viewModel.onEvent(AppointmentsCalendarUiEvent.OnNextMonthClicked) },
         onBackClick = {
@@ -103,6 +126,8 @@ fun AppointmentsCalendarScreenContent(
     onDateSelected: (Int) -> Unit = {},
     onTimeSlotSelected: (String) -> Unit = {},
     onConfirmAppointmentClick: () -> Unit = {},
+    onRescheduleUpcoming: (Int, String, String) -> Unit = { _, _, _ -> },
+    onCancelUpcoming: (Int) -> Unit = {},
     onDismissConfirmationDialog: () -> Unit = {},
     onNextMonthClick: () -> Unit = {},
     onBackClick: () -> Unit = {},
@@ -587,6 +612,164 @@ fun AppointmentsCalendarScreenContent(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimary
                 )
+            }
+
+            // Upcoming Booked Appointments Section (Reschedule / Cancel)
+            val upcomingList = data?.upcomingAppointments ?: emptyList()
+            if (upcomingList.isNotEmpty()) {
+                val context = LocalContext.current
+                var pendingCancelApptId by remember { mutableStateOf<Int?>(null) }
+
+                Spacer(modifier = Modifier.height(22.dp))
+                Text(
+                    text = "Your upcoming appointments",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    upcomingList.forEach { appt ->
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = appt.doctorName.ifBlank { "Dr Amelia Chen" },
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = appt.status,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "${appt.formattedDate.ifBlank { appt.appointmentDate }} · ${appt.appointmentTime} · ${if (appt.isInPerson) "In person" else "Video visit"}",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(36.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .clickable(enabled = !uiState.isManagingAppointment) {
+                                                val cal = Calendar.getInstance()
+                                                try {
+                                                    SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                                                        .parse(appt.appointmentDate)?.let { cal.time = it }
+                                                } catch (_: Exception) {}
+                                                val dateDialog = DatePickerDialog(
+                                                    context,
+                                                    { _, y, m, d ->
+                                                        val pickedDate = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
+                                                        val timeParts = appt.appointmentTime.split(":")
+                                                        val initH = timeParts.getOrNull(0)?.toIntOrNull() ?: 10
+                                                        val initM = timeParts.getOrNull(1)?.toIntOrNull() ?: 30
+                                                        TimePickerDialog(
+                                                            context,
+                                                            { _, hh, mm ->
+                                                                val pickedTime = String.format(Locale.US, "%02d:%02d", hh, mm)
+                                                                onRescheduleUpcoming(appt.id, pickedDate, pickedTime)
+                                                            },
+                                                            initH,
+                                                            initM,
+                                                            true
+                                                        ).show()
+                                                    },
+                                                    cal.get(Calendar.YEAR),
+                                                    cal.get(Calendar.MONTH),
+                                                    cal.get(Calendar.DAY_OF_MONTH)
+                                                )
+                                                dateDialog.datePicker.minDate = System.currentTimeMillis() - 1000
+                                                dateDialog.show()
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Reschedule",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(36.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color(0xFFFDECEA))
+                                            .border(1.dp, Color(0xFFF5C6CB), RoundedCornerShape(50))
+                                            .clickable(enabled = !uiState.isManagingAppointment) {
+                                                pendingCancelApptId = appt.id
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Cancel",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFB71C1C)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (pendingCancelApptId != null) {
+                    val cancelId = pendingCancelApptId!!
+                    AlertDialog(
+                        onDismissRequest = { pendingCancelApptId = null },
+                        title = { Text("Cancel Appointment?", fontWeight = FontWeight.Bold) },
+                        text = { Text("This will cancel your appointment and notify your doctor.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                pendingCancelApptId = null
+                                onCancelUpcoming(cancelId)
+                            }) {
+                                Text("Cancel Visit", color = Color(0xFFB71C1C), fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingCancelApptId = null }) {
+                                Text("Keep")
+                            }
+                        }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
