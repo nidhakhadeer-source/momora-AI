@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.example.SIMATS.data.local.SessionManager
 import com.example.SIMATS.data.service.MomoraFirebaseMessagingService
 import com.example.SIMATS.navigation.AppNavHost
+import com.example.SIMATS.navigation.NotificationNavTarget
 import com.example.SIMATS.navigation.NotificationNavigationHolder
 import com.example.SIMATS.ui.theme.MomoraAITheme
 import com.example.SIMATS.ui.theme.ThemeManager
@@ -58,13 +59,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
-        val targetScreen = intent?.getStringExtra(MomoraFirebaseMessagingService.EXTRA_TARGET_SCREEN)
-            ?: intent?.getStringExtra("extra_target_screen")
-            ?: intent?.getStringExtra("screen")
-        val patientId = intent?.getStringExtra("extra_patient_id")
-            ?: intent?.getStringExtra("patient_id")
-        val patientName = intent?.getStringExtra("extra_patient_name")
-            ?: intent?.getStringExtra("patient_name")
+        if (intent == null) return
+        val targetScreen = intent.getStringExtra(MomoraFirebaseMessagingService.EXTRA_TARGET_SCREEN)
+            ?: intent.getStringExtra("extra_target_screen")
+            ?: intent.getStringExtra("screen")
+        val patientId = intent.getStringExtra("extra_patient_id")
+            ?: intent.getStringExtra("patient_id")
+        val patientName = intent.getStringExtra("extra_patient_name")
+            ?: intent.getStringExtra("patient_name")
+        val doctorId = intent.getStringExtra("extra_doctor_id")
+            ?: intent.getStringExtra("doctor_id")
+        val notificationId = intent.getStringExtra(MomoraFirebaseMessagingService.EXTRA_NOTIFICATION_ID)
+            ?: intent.getStringExtra("extra_notification_id")
+            ?: intent.getStringExtra("notification_id")
+        val targetRole = intent.getStringExtra(MomoraFirebaseMessagingService.EXTRA_ROLE)
+            ?: intent.getStringExtra("extra_role")
+            ?: intent.getStringExtra("role")
+        val recipientUserId = if (intent.hasExtra("extra_recipient_user_id")) {
+            intent.getIntExtra("extra_recipient_user_id", -1).takeIf { it > 0 }
+        } else null
 
         if (!patientId.isNullOrBlank()) {
             com.example.SIMATS.navigation.SelectedPatientHolder.selectedPatientId = patientId
@@ -72,7 +85,20 @@ class MainActivity : ComponentActivity() {
         }
 
         if (!targetScreen.isNullOrBlank()) {
-            NotificationNavigationHolder.postTargetScreen(targetScreen)
+            NotificationNavigationHolder.postTarget(
+                NotificationNavTarget(
+                    screen = targetScreen,
+                    patientId = patientId,
+                    patientName = patientName,
+                    doctorId = doctorId,
+                    notificationId = notificationId,
+                    targetRole = targetRole,
+                    recipientUserId = recipientUserId
+                )
+            )
+            intent.removeExtra(MomoraFirebaseMessagingService.EXTRA_TARGET_SCREEN)
+            intent.removeExtra("extra_target_screen")
+            intent.removeExtra("screen")
         }
     }
 }

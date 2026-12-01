@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.SIMATS.data.local.FcmTokenManager
 import com.example.SIMATS.data.local.LocalNotificationHelper
 import com.example.SIMATS.data.local.MedicationNotificationScheduler
+import com.example.SIMATS.data.local.RealtimeNotificationMonitor
 import com.example.SIMATS.data.local.SessionManager
 
 class MomoraApp : Application() {
@@ -13,6 +14,7 @@ class MomoraApp : Application() {
         LocalNotificationHelper.init(this)
         MedicationNotificationScheduler.init(this)
         FcmTokenManager.init(this)
+        RealtimeNotificationMonitor.init(this)
     }
 }
 

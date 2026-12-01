@@ -45,6 +45,8 @@ object LocalNotificationHelper {
     @Volatile
     private var appContext: Context? = null
 
+    private val dedupLock = Any()
+
     fun init(context: Context) {
         val app = context.applicationContext
         appContext = app
@@ -150,23 +152,63 @@ object LocalNotificationHelper {
         notificationId: String = System.currentTimeMillis().toString(),
         type: String = "REMINDER",
         patientId: String? = null,
-        patientName: String? = null
+        patientName: String? = null,
+        recipientUserId: Int? = null,
+        senderId: Int? = null,
+        doctorId: String? = null,
+        doctorName: String? = null,
+        messageId: String? = null
     ) {
         createNotificationChannel(context)
 
-        // Security check: if user is logged in, ensure role matches
-        if (SessionManager.isLoggedIn()) {
-            val currentRole = SessionManager.getUserRole()
-            if (!targetRole.isNullOrBlank()) {
-                val matches = when (currentRole) {
-                    UserRole.PATIENT -> targetRole.equals("patient", ignoreCase = true)
-                    UserRole.DOCTOR -> targetRole.equals("doctor", ignoreCase = true)
-                    UserRole.ADMIN -> targetRole.equals("admin", ignoreCase = true)
-                }
-                if (!matches) return
+        // 1. Security verification: user must be logged in and recipient identity/role must match
+        if (!SessionManager.isLoggedIn()) return
+        val currentUserId = SessionManager.getUserId()
+        val currentRole = SessionManager.getUserRole()
+
+        if (recipientUserId != null && recipientUserId > 0 && recipientUserId != currentUserId) {
+            return
+        }
+        if (senderId != null && senderId > 0 && senderId == currentUserId) {
+            return
+        }
+        if (!targetRole.isNullOrBlank()) {
+            val matches = when (currentRole) {
+                UserRole.PATIENT -> targetRole.equals("patient", ignoreCase = true)
+                UserRole.DOCTOR -> targetRole.equals("doctor", ignoreCase = true)
+                UserRole.ADMIN -> targetRole.equals("admin", ignoreCase = true)
+            }
+            if (!matches) return
+        }
+
+        // 2. Synchronized duplicate prevention across FCM, foreground polling, and background jobs
+        val numericNotifId = notificationId.toIntOrNull()
+        val dedupKey = when {
+            numericNotifId != null && numericNotifId > 0 -> "notif_$numericNotifId"
+            !messageId.isNullOrBlank() -> "msg_$messageId"
+            else -> "hash_${title}_${subtitle}_${patientId.orEmpty()}".hashCode().toString()
+        }
+
+        synchronized(dedupLock) {
+            if (SessionManager.hasNotificationBeenShown(currentUserId, dedupKey)) {
+                return
+            }
+            if (!messageId.isNullOrBlank() && SessionManager.hasNotificationBeenShown(currentUserId, "msg_$messageId")) {
+                return
+            }
+            SessionManager.markNotificationShown(currentUserId, dedupKey)
+            if (!messageId.isNullOrBlank()) {
+                SessionManager.markNotificationShown(currentUserId, "msg_$messageId")
+            }
+            if (numericNotifId != null && numericNotifId > SessionManager.getLastShownNotificationIdForUser(currentUserId)) {
+                SessionManager.setLastShownNotificationIdForUser(currentUserId, numericNotifId)
+            }
+            if (!SessionManager.isNotificationWatermarkSeeded(currentUserId)) {
+                SessionManager.setNotificationWatermarkSeeded(currentUserId, true)
             }
         }
 
+        // 3. Handle Android 13+ notification permission denial gracefully without crashing
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val hasPermission = ContextCompat.checkSelfPermission(
                 context,
@@ -178,22 +220,25 @@ object LocalNotificationHelper {
         val channelId = when {
             type.contains("MEDICATION", ignoreCase = true) || targetScreen.equals("medication", ignoreCase = true) -> CHANNEL_ID_MEDICATION
             type.contains("APPOINTMENT", ignoreCase = true) || targetScreen.equals("appointments", ignoreCase = true) || targetScreen.equals("doctor_schedule", ignoreCase = true) -> CHANNEL_ID_APPOINTMENTS
-            type.contains("MESSAGE", ignoreCase = true) || type.contains("REPORT_REVIEW", ignoreCase = true) || targetScreen.contains("advice", ignoreCase = true) || targetScreen.contains("message", ignoreCase = true) -> CHANNEL_ID_MESSAGES
+            type.contains("MESSAGE", ignoreCase = true) || type.contains("REPORT_REVIEW", ignoreCase = true) ||
+                targetScreen.contains("advice", ignoreCase = true) || targetScreen.contains("message", ignoreCase = true) ||
+                targetScreen.equals("contact_doctor", ignoreCase = true) -> CHANNEL_ID_MESSAGES
             else -> CHANNEL_ID_HEADS_UP
         }
 
         val category = when (channelId) {
             CHANNEL_ID_MEDICATION -> NotificationCompat.CATEGORY_REMINDER
             CHANNEL_ID_APPOINTMENTS -> NotificationCompat.CATEGORY_EVENT
-            CHANNEL_ID_MESSAGES -> NotificationCompat.CATEGORY_MESSAGE
             else -> NotificationCompat.CATEGORY_MESSAGE
         }
 
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("extra_target_screen", targetScreen)
             putExtra("extra_notification_id", notificationId)
-            putExtra("extra_role", targetRole)
+            putExtra("extra_role", targetRole ?: currentRole.name.lowercase())
+            putExtra("extra_recipient_user_id", currentUserId)
+            putExtra("extra_nav_nonce", System.nanoTime())
             if (!patientId.isNullOrBlank()) {
                 putExtra("extra_patient_id", patientId)
                 putExtra("patient_id", patientId)
@@ -202,9 +247,18 @@ object LocalNotificationHelper {
                 putExtra("extra_patient_name", patientName)
                 putExtra("patient_name", patientName)
             }
+            if (!doctorId.isNullOrBlank()) {
+                putExtra("extra_doctor_id", doctorId)
+            }
+            if (!doctorName.isNullOrBlank()) {
+                putExtra("extra_doctor_name", doctorName)
+            }
+            if (!messageId.isNullOrBlank()) {
+                putExtra("extra_message_id", messageId)
+            }
         }
 
-        val requestCode = (notificationId.hashCode() and 0x7FFFFFFF)
+        val requestCode = numericNotifId?.takeIf { it > 0 } ?: (dedupKey.hashCode() and 0x7FFFFFFF)
         val pendingIntent = PendingIntent.getActivity(
             context,
             requestCode,
@@ -235,6 +289,93 @@ object LocalNotificationHelper {
             notificationManager.notify(requestCode, notification)
         } catch (_: SecurityException) {
         } catch (_: Exception) {}
+    }
+
+    /**
+     * Evaluates incoming notifications for the authenticated user (Patient, Doctor, or Admin),
+     * displaying real-time heads-up popups once per notification ID without duplicates.
+     * Returns true if any new message/clinical notification was detected.
+     */
+    fun processIncomingNotifications(notifications: List<NotificationItem>): Boolean {
+        val context = appContext ?: return false
+        if (!SessionManager.isLoggedIn()) return false
+
+        val role = SessionManager.getUserRole()
+        if (role == UserRole.ADMIN) {
+            postAdminAlertIfNeeded(notifications)
+            return false
+        }
+
+        val currentUserId = SessionManager.getUserId()
+        if (currentUserId <= 0) return false
+
+        val scopedItems = notifications.filter { it.userId == null || it.userId == currentUserId }
+        val maxIdAll = scopedItems.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0
+
+        synchronized(dedupLock) {
+            if (!SessionManager.isNotificationWatermarkSeeded(currentUserId)) {
+                if (maxIdAll > 0) {
+                    SessionManager.setLastShownNotificationIdForUser(currentUserId, maxIdAll)
+                }
+                SessionManager.setNotificationWatermarkSeeded(currentUserId, true)
+                return false
+            }
+        }
+
+        val lastShownId = SessionManager.getLastShownNotificationIdForUser(currentUserId)
+        val newUnread = scopedItems
+            .filter { !it.isRead }
+            .filter { item ->
+                val numId = item.id.toIntOrNull() ?: 0
+                numId > lastShownId && !SessionManager.hasNotificationBeenShown(currentUserId, "notif_$numId")
+            }
+            .sortedBy { it.id.toIntOrNull() ?: 0 }
+
+        if (newUnread.isEmpty()) return false
+
+        var hasNewMessage = false
+        for (item in newUnread) {
+            val isMessageNotification = item.targetScreen.equals("doctor_advice", ignoreCase = true) ||
+                item.targetScreen.equals("contact_doctor", ignoreCase = true) ||
+                item.safeType == com.example.SIMATS.data.model.NotificationType.REPORT_REVIEW ||
+                item.title.contains("message", ignoreCase = true) ||
+                item.title.contains("reply", ignoreCase = true) ||
+                item.title.contains("advice", ignoreCase = true)
+
+            if (isMessageNotification) {
+                hasNewMessage = true
+            }
+
+            val resolvedScreen = when {
+                !item.targetScreen.isNullOrBlank() -> item.targetScreen
+                item.safeType == com.example.SIMATS.data.model.NotificationType.APPOINTMENT ->
+                    if (role == UserRole.DOCTOR) "doctor_schedule" else "appointments"
+                isMessageNotification ->
+                    if (role == UserRole.DOCTOR) "doctor_advice" else "contact_doctor"
+                item.safeType == com.example.SIMATS.data.model.NotificationType.WEEKLY_DISCOVERY ->
+                    "baby_development"
+                else -> if (role == UserRole.DOCTOR) "doctor_notifications" else "notifications"
+            }
+
+            val resolvedType = if (isMessageNotification) "MESSAGE" else item.safeType.name
+
+            postHeadsUpNotification(
+                context = context,
+                title = item.title.ifBlank { "Momora AI" },
+                subtitle = item.subtitle.ifBlank { item.detailText }.ifBlank { "New update received" },
+                targetScreen = resolvedScreen,
+                targetRole = role.name.lowercase(),
+                notificationId = item.id,
+                type = resolvedType,
+                patientId = item.patientId,
+                patientName = item.patientName,
+                recipientUserId = currentUserId,
+                doctorId = item.doctorId,
+                doctorName = item.doctorName,
+                messageId = item.messageId
+            )
+        }
+        return hasNewMessage
     }
 
     fun postAdminAlertIfNeeded(notifications: List<NotificationItem>) {
