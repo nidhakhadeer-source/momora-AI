@@ -198,11 +198,12 @@ fun AppNavHost() {
     var conversationRefreshNonce by remember { mutableStateOf(0L) }
 
     LaunchedEffect(Unit) {
-        SessionManager.sessionExpiredEvent.collect {
+        SessionManager.sessionExpiredEvent.collect { expiredRole ->
             SelectedPatientHolder.clear()
             selectedPatientId = null
             selectedPatientName = null
-            currentScreen = Screen.RoleSelect
+            selectedLoginRole = expiredRole
+            currentScreen = Screen.Login
         }
     }
 
@@ -309,6 +310,10 @@ fun AppNavHost() {
                                 UserRole.DOCTOR -> currentScreen = Screen.DoctorDashboard
                                 UserRole.ADMIN -> currentScreen = Screen.AdminDashboard
                             }
+                        }
+                        is UserAuthState.SessionExpired -> {
+                            selectedLoginRole = authState.role
+                            currentScreen = Screen.Login
                         }
                         else -> {
                             currentScreen = Screen.Onboarding
