@@ -9,21 +9,37 @@ require_once __DIR__ . '/../config/config.php';
 
 $input = getInput();
 
-// 1. Validate user_id
-$userIdRaw = $input['user_id'] ?? ($_GET['user_id'] ?? ($_POST['user_id'] ?? null));
-if ($userIdRaw === null || trim((string)$userIdRaw) === '') {
-    respond(400, [
-        'success' => false,
-        'message' => 'Valid user_id is required'
-    ]);
+// Authenticate via Bearer token when supplied to ensure strict user scoping
+$bearerToken = getBearerToken();
+$authUser = null;
+if (!empty($bearerToken)) {
+    $authUser = authenticateUser($pdo);
 }
 
-$userId = filter_var($userIdRaw, FILTER_VALIDATE_INT);
-if ($userId === false || $userId <= 0) {
-    respond(400, [
-        'success' => false,
-        'message' => 'Valid user_id is required'
-    ]);
+// 1. Validate user_id
+$userIdRaw = $input['user_id'] ?? ($_GET['user_id'] ?? ($_POST['user_id'] ?? null));
+if ($authUser !== null && strtolower($authUser['role']) !== 'admin') {
+    // Non-admin users can only fetch notifications belonging to their authenticated account
+    $userId = (int)$authUser['id'];
+} else {
+    if ($userIdRaw === null || trim((string)$userIdRaw) === '') {
+        if ($authUser !== null) {
+            $userId = (int)$authUser['id'];
+        } else {
+            respond(400, [
+                'success' => false,
+                'message' => 'Valid user_id is required'
+            ]);
+        }
+    } else {
+        $userId = filter_var($userIdRaw, FILTER_VALIDATE_INT);
+        if ($userId === false || $userId <= 0) {
+            respond(400, [
+                'success' => false,
+                'message' => 'Valid user_id is required'
+            ]);
+        }
+    }
 }
 
 try {
@@ -62,7 +78,9 @@ try {
 
     $limit = isset($input['limit']) ? min(max((int)$input['limit'], 1), 100) : 50;
 
-    $sql = 'SELECT id, user_id, title, subtitle, detail_text, type, is_new, is_read, created_at
+    $sql = 'SELECT id, user_id, title, subtitle, detail_text, type, is_new, is_read, created_at,
+                   target_screen, related_patient_id, related_patient_name,
+                   related_doctor_id, related_doctor_name, related_message_id
             FROM notifications
             WHERE user_id = ?';
 
@@ -83,6 +101,7 @@ try {
     foreach ($rows as $n) {
         $rawType = strtoupper(trim((string)($n['type'] ?? '')));
         $safeType = in_array($rawType, $validTypes, true) ? $rawType : 'REMINDER';
+        $createdIso = !empty($n['created_at']) ? gmdate('Y-m-d\TH:i:s\Z', strtotime($n['created_at'])) : null;
 
         $items[] = [
             'id' => (string)$n['id'],
@@ -96,7 +115,23 @@ try {
             'isNew' => (bool)$n['is_new'],
             'is_read' => (bool)$n['is_read'],
             'isRead' => (bool)$n['is_read'],
-            'created_at' => $n['created_at']
+            'created_at' => $createdIso ?? $n['created_at'],
+            'target_screen' => $n['target_screen'] ?? null,
+            'targetScreen' => $n['target_screen'] ?? null,
+            'related_patient_id' => $n['related_patient_id'] !== null ? (string)$n['related_patient_id'] : null,
+            'patient_id' => $n['related_patient_id'] !== null ? (string)$n['related_patient_id'] : null,
+            'patientId' => $n['related_patient_id'] !== null ? (string)$n['related_patient_id'] : null,
+            'related_patient_name' => $n['related_patient_name'] ?? null,
+            'patient_name' => $n['related_patient_name'] ?? null,
+            'patientName' => $n['related_patient_name'] ?? null,
+            'related_doctor_id' => $n['related_doctor_id'] !== null ? (string)$n['related_doctor_id'] : null,
+            'doctor_id' => $n['related_doctor_id'] !== null ? (string)$n['related_doctor_id'] : null,
+            'doctorId' => $n['related_doctor_id'] !== null ? (string)$n['related_doctor_id'] : null,
+            'related_doctor_name' => $n['related_doctor_name'] ?? null,
+            'doctor_name' => $n['related_doctor_name'] ?? null,
+            'doctorName' => $n['related_doctor_name'] ?? null,
+            'related_message_id' => $n['related_message_id'] !== null ? (string)$n['related_message_id'] : null,
+            'message_id' => $n['related_message_id'] !== null ? (string)$n['related_message_id'] : null
         ];
     }
 
