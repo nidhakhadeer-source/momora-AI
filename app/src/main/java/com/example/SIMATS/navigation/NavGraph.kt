@@ -195,6 +195,7 @@ fun AppNavHost() {
     var selectedLoginRole by remember { mutableStateOf(UserRole.PATIENT) }
     var selectedPatientId by remember { mutableStateOf<String?>(SelectedPatientHolder.selectedPatientId) }
     var selectedPatientName by remember { mutableStateOf<String?>(SelectedPatientHolder.selectedPatientName) }
+    var selectedScheduleDate by remember { mutableStateOf<String?>(null) }
     var conversationRefreshNonce by remember { mutableStateOf(0L) }
 
     LaunchedEffect(Unit) {
@@ -202,12 +203,15 @@ fun AppNavHost() {
             SelectedPatientHolder.clear()
             selectedPatientId = null
             selectedPatientName = null
+            selectedScheduleDate = null
             selectedLoginRole = expiredRole
             currentScreen = Screen.Login
         }
     }
 
-    LaunchedEffect(Unit) {
+    val isSplashScreen = currentScreen == Screen.Splash
+    LaunchedEffect(isSplashScreen) {
+        if (isSplashScreen) return@LaunchedEffect
         NotificationNavigationHolder.pendingTarget.collect { target ->
             if (SessionManager.isLoggedIn()) {
                 val role = SessionManager.getUserRole()
@@ -232,6 +236,10 @@ fun AppNavHost() {
                 } else if (SelectedPatientHolder.selectedPatientId != null) {
                     selectedPatientId = SelectedPatientHolder.selectedPatientId
                     selectedPatientName = SelectedPatientHolder.selectedPatientName
+                }
+
+                if (!target.appointmentDate.isNullOrBlank()) {
+                    selectedScheduleDate = target.appointmentDate
                 }
 
                 when (target.screen.lowercase().trim()) {
@@ -658,6 +666,11 @@ fun AppNavHost() {
         }
         Screen.AppointmentsCalendar -> {
             val calendarViewModel: AppointmentsCalendarViewModel = viewModel()
+            LaunchedEffect(conversationRefreshNonce) {
+                if (conversationRefreshNonce > 0L) {
+                    calendarViewModel.onEvent(com.example.SIMATS.ui.calendar.AppointmentsCalendarUiEvent.OnRetryClicked)
+                }
+            }
             AppointmentsCalendarScreen(
                 viewModel = calendarViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
@@ -982,6 +995,15 @@ fun AppNavHost() {
         }
         Screen.DoctorSchedule -> {
             val doctorScheduleViewModel: DoctorScheduleViewModel = viewModel()
+            LaunchedEffect(conversationRefreshNonce, selectedScheduleDate) {
+                val targetDate = selectedScheduleDate
+                if (!targetDate.isNullOrBlank()) {
+                    doctorScheduleViewModel.loadSchedule(targetDate)
+                    selectedScheduleDate = null
+                } else if (conversationRefreshNonce > 0L) {
+                    doctorScheduleViewModel.onEvent(com.example.SIMATS.ui.doctorschedule.DoctorScheduleUiEvent.OnRetryClicked)
+                }
+            }
             DoctorScheduleScreen(
                 viewModel = doctorScheduleViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
@@ -1051,6 +1073,9 @@ fun AppNavHost() {
         }
         Screen.AdminDashboard -> {
             val adminViewModel: AdminDashboardViewModel = viewModel()
+            LaunchedEffect(currentScreen) {
+                adminViewModel.refreshAdminPhoto()
+            }
             AdminDashboardScreen(
                 viewModel = adminViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),

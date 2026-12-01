@@ -59,6 +59,9 @@ class MomoraFirebaseMessagingService : FirebaseMessagingService() {
         val doctorId = data["doctor_id"]
         val doctorName = data["doctor_name"]
         val messageId = data["message_id"]
+        val appointmentId = data["appointment_id"] ?: data["extra_appointment_id"]
+        val appointmentDate = data["appointment_date"] ?: data["extra_appointment_date"]
+        val appointmentEvent = data["appointment_event"]
         val recipientUserId = data["recipient_user_id"]?.toIntOrNull()
         val senderId = data["sender_id"]?.toIntOrNull()
 
@@ -104,7 +107,10 @@ class MomoraFirebaseMessagingService : FirebaseMessagingService() {
             senderId = senderId,
             doctorId = doctorId,
             doctorName = doctorName,
-            messageId = messageId
+            messageId = messageId,
+            appointmentId = appointmentId,
+            appointmentDate = appointmentDate,
+            appointmentEvent = appointmentEvent
         )
         RealtimeNotificationMonitor.notifyConversationRefresh()
     }

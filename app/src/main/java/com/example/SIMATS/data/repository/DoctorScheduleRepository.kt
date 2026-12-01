@@ -10,6 +10,8 @@ import retrofit2.HttpException
 interface DoctorScheduleRepository {
     fun getScheduleData(date: String? = null): Flow<Result<DoctorScheduleData>>
     fun rescheduleAppointment(appointmentId: Int, newDate: String, newTime: String): Flow<Result<String>>
+    fun confirmAppointment(appointmentId: Int): Flow<Result<String>>
+    fun cancelAppointment(appointmentId: Int): Flow<Result<String>>
 }
 
 class DoctorScheduleRepositoryImpl : DoctorScheduleRepository {
@@ -55,6 +57,42 @@ class DoctorScheduleRepositoryImpl : DoctorScheduleRepository {
                 emit(Result.failure(Exception("Session expired. Please log in again.")))
             } else {
                 emit(Result.failure(Exception(e.localizedMessage ?: "Failed to reschedule appointment")))
+            }
+        }
+    }
+
+    override fun confirmAppointment(appointmentId: Int): Flow<Result<String>> = flow {
+        try {
+            val response = apiService.confirmDoctorAppointment(appointmentId = appointmentId)
+            if (response.success) {
+                emit(Result.success(response.message ?: "Appointment confirmed successfully"))
+            } else {
+                emit(Result.failure(Exception(response.message ?: "Failed to confirm appointment")))
+            }
+        } catch (e: Exception) {
+            if (e is HttpException && e.code() == 401) {
+                SessionManager.notifySessionExpired()
+                emit(Result.failure(Exception("Session expired. Please log in again.")))
+            } else {
+                emit(Result.failure(Exception(e.localizedMessage ?: "Failed to confirm appointment")))
+            }
+        }
+    }
+
+    override fun cancelAppointment(appointmentId: Int): Flow<Result<String>> = flow {
+        try {
+            val response = apiService.cancelDoctorAppointment(appointmentId = appointmentId)
+            if (response.success) {
+                emit(Result.success(response.message ?: "Appointment cancelled successfully"))
+            } else {
+                emit(Result.failure(Exception(response.message ?: "Failed to cancel appointment")))
+            }
+        } catch (e: Exception) {
+            if (e is HttpException && e.code() == 401) {
+                SessionManager.notifySessionExpired()
+                emit(Result.failure(Exception("Session expired. Please log in again.")))
+            } else {
+                emit(Result.failure(Exception(e.localizedMessage ?: "Failed to cancel appointment")))
             }
         }
     }

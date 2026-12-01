@@ -46,6 +46,7 @@ import retrofit2.http.Field
 import retrofit2.http.FieldMap
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.Part
@@ -252,6 +253,20 @@ interface ApiService {
         @FieldMap fields: Map<String, String>
     ): BaseResponse
 
+    @FormUrlEncoded
+    @POST("appointments/appointment_reschedule.php")
+    suspend fun reschedulePatientAppointment(
+        @Field("appointmentId") appointmentId: Int,
+        @Field("newDate") newDate: String,
+        @Field("newTime") newTime: String
+    ): BaseResponse
+
+    @FormUrlEncoded
+    @POST("appointments/appointment_cancel.php")
+    suspend fun cancelPatientAppointment(
+        @Field("appointmentId") appointmentId: Int
+    ): BaseResponse
+
     // -------------------------------------------------------------------------
     // Medical Reports
     // -------------------------------------------------------------------------
@@ -320,7 +335,8 @@ interface ApiService {
     @FormUrlEncoded
     @POST("notifications/unregister_token.php")
     suspend fun unregisterDeviceToken(
-        @Field("fcm_token") fcmToken: String
+        @Field("fcm_token") fcmToken: String,
+        @Header("Authorization") authHeader: String? = null
     ): BaseResponse
 
     // -------------------------------------------------------------------------
@@ -424,6 +440,18 @@ interface ApiService {
         @Field("appointmentId") appointmentId: Int,
         @Field("newDate") newDate: String,
         @Field("newTime") newTime: String
+    ): BaseResponse
+
+    @FormUrlEncoded
+    @POST("doctor/appointment_confirm.php")
+    suspend fun confirmDoctorAppointment(
+        @Field("appointmentId") appointmentId: Int
+    ): BaseResponse
+
+    @FormUrlEncoded
+    @POST("doctor/appointment_cancel.php")
+    suspend fun cancelDoctorAppointment(
+        @Field("appointmentId") appointmentId: Int
     ): BaseResponse
 
     @GET("patient/advice_fetch.php")
