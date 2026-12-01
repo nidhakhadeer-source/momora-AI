@@ -39,6 +39,7 @@ object SessionManager {
     private const val KEY_ADDRESS = "key_user_address"
     private const val KEY_PHOTO_URL = "key_user_photo_url"
     private const val KEY_DOCTOR_LOCAL_PHOTO_PATH = "key_doctor_local_photo_path"
+    private const val KEY_ADMIN_LOCAL_PHOTO_PATH = "key_admin_local_photo_path"
     private const val KEY_REMINDER_MEDICATION = "key_reminder_medication"
     private const val KEY_REMINDER_APPOINTMENTS = "key_reminder_appointments"
     private const val KEY_REMINDER_WEEKLY_UPDATES = "key_reminder_weekly_updates"
@@ -65,6 +66,7 @@ object SessionManager {
     private var memAddress: String? = null
     private var memPhotoUrl: String? = null
     private var memDoctorLocalPhotoPath: String? = null
+    private var memAdminLocalPhotoPath: String? = null
     private var memAppTheme: String = "SYSTEM"
 
     private val _themeFlow = MutableStateFlow("SYSTEM")
@@ -75,6 +77,9 @@ object SessionManager {
 
     private val _patientPhotoFlow = MutableStateFlow<String?>(null)
     val patientPhotoFlow: StateFlow<String?> = _patientPhotoFlow.asStateFlow()
+
+    private val _adminPhotoFlow = MutableStateFlow<String?>(null)
+    val adminPhotoFlow: StateFlow<String?> = _adminPhotoFlow.asStateFlow()
 
     private val _sessionExpiredEvent = MutableSharedFlow<UserRole>(extraBufferCapacity = 1)
     val sessionExpiredEvent: SharedFlow<UserRole> = _sessionExpiredEvent.asSharedFlow()
@@ -138,16 +143,25 @@ object SessionManager {
             memBloodGroup = sharedPreferences?.getString(KEY_BLOOD_GROUP, "O positive") ?: "O positive"
 
             val localPath = sharedPreferences?.getString(KEY_DOCTOR_LOCAL_PHOTO_PATH, null)
+            val adminLocalPath = sharedPreferences?.getString(KEY_ADMIN_LOCAL_PHOTO_PATH, null)
+                ?: sharedPreferences?.getString("key_admin_photo_u_$memUserId", null)
             val remoteUrl = sharedPreferences?.getString(KEY_PHOTO_URL, null)
             memDoctorLocalPhotoPath = localPath
+            memAdminLocalPhotoPath = adminLocalPath
             memPhotoUrl = remoteUrl
             val effectivePhoto = if (!localPath.isNullOrBlank() && java.io.File(localPath).exists()) {
                 localPath
             } else {
                 remoteUrl
             }
+            val effectiveAdminPhoto = if (!adminLocalPath.isNullOrBlank() && java.io.File(adminLocalPath.removePrefix("file://")).exists()) {
+                adminLocalPath
+            } else {
+                remoteUrl
+            }
             _doctorPhotoFlow.value = effectivePhoto
             _patientPhotoFlow.value = remoteUrl
+            _adminPhotoFlow.value = effectiveAdminPhoto
         }
     }
 
@@ -189,6 +203,18 @@ object SessionManager {
                 .commit()
         }
         pendingExpiredMessage = null
+        if (memRole == UserRole.ADMIN) {
+            val savedAdminPath = sharedPreferences?.getString("key_admin_photo_u_$userId", null)
+            if (!savedAdminPath.isNullOrBlank() && java.io.File(savedAdminPath.removePrefix("file://")).exists()) {
+                memAdminLocalPhotoPath = savedAdminPath
+                memPhotoUrl = savedAdminPath
+                sharedPreferences?.edit()
+                    ?.putString(KEY_ADMIN_LOCAL_PHOTO_PATH, savedAdminPath)
+                    ?.putString(KEY_PHOTO_URL, savedAdminPath)
+                    ?.commit()
+                _adminPhotoFlow.value = savedAdminPath
+            }
+        }
         FcmTokenManager.syncTokenWithBackend()
         RealtimeNotificationMonitor.onSessionChanged()
     }
@@ -307,6 +333,40 @@ object SessionManager {
         }
         _doctorPhotoFlow.value = getDoctorPhoto()
         _patientPhotoFlow.value = url
+        _adminPhotoFlow.value = getAdminPhoto()
+    }
+
+    fun getAdminPhoto(): String? {
+        val uid = getUserId()
+        val scoped = if (uid > 0) sharedPreferences?.getString("key_admin_photo_u_$uid", null) else null
+        val local = sharedPreferences?.getString(KEY_ADMIN_LOCAL_PHOTO_PATH, memAdminLocalPhotoPath)
+            ?: scoped
+            ?: memAdminLocalPhotoPath
+        if (!local.isNullOrBlank() && java.io.File(local.removePrefix("file://")).exists()) {
+            return local
+        }
+        return getPhotoUrl()
+    }
+
+    fun setAdminPhoto(urlOrPath: String?) {
+        val cleanPath = urlOrPath?.removePrefix("file://")
+        if (cleanPath != null && urlOrPath.let { it.startsWith("/") || it.startsWith("file://") }) {
+            memAdminLocalPhotoPath = cleanPath
+            val uid = getUserId()
+            sharedPreferences?.let { prefs ->
+                val editor = prefs.edit()
+                    .putString(KEY_ADMIN_LOCAL_PHOTO_PATH, cleanPath)
+                if (uid > 0) {
+                    editor.putString("key_admin_photo_u_$uid", cleanPath)
+                }
+                editor.commit()
+            }
+            setPhotoUrl(cleanPath)
+            _adminPhotoFlow.value = cleanPath
+        } else {
+            setPhotoUrl(urlOrPath)
+            _adminPhotoFlow.value = getAdminPhoto()
+        }
     }
 
     fun getDoctorPhoto(): String? {
@@ -384,13 +444,17 @@ object SessionManager {
     fun clearSession(isExpiration: Boolean = false) {
         val capturedToken = getToken()
         RealtimeNotificationMonitor.stop()
-        FcmTokenManager.unregisterToken()
         if (!capturedToken.isNullOrBlank()) {
             CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    FcmTokenManager.unregisterTokenSuspend(capturedToken)
+                } catch (_: Exception) {}
                 try {
                     RetrofitClient.apiService.logout("Bearer $capturedToken")
                 } catch (_: Exception) {}
             }
+        } else {
+            FcmTokenManager.unregisterToken(null)
         }
         if (!isExpiration) {
             pendingExpiredMessage = null
@@ -408,8 +472,10 @@ object SessionManager {
         memAddress = null
         memPhotoUrl = null
         memDoctorLocalPhotoPath = null
+        memAdminLocalPhotoPath = null
         _doctorPhotoFlow.value = null
         _patientPhotoFlow.value = null
+        _adminPhotoFlow.value = null
         memRole = UserRole.PATIENT
         sharedPreferences?.let { prefs ->
             val editor = prefs.edit()
@@ -428,6 +494,7 @@ object SessionManager {
                 .remove(KEY_ADDRESS)
                 .remove(KEY_PHOTO_URL)
                 .remove(KEY_DOCTOR_LOCAL_PHOTO_PATH)
+                .remove(KEY_ADMIN_LOCAL_PHOTO_PATH)
             if (!isExpiration) {
                 editor.remove(KEY_ONBOARDING_COMPLETED)
             }

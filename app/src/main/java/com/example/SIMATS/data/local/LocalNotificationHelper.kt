@@ -157,7 +157,10 @@ object LocalNotificationHelper {
         senderId: Int? = null,
         doctorId: String? = null,
         doctorName: String? = null,
-        messageId: String? = null
+        messageId: String? = null,
+        appointmentId: String? = null,
+        appointmentDate: String? = null,
+        appointmentEvent: String? = null
     ) {
         createNotificationChannel(context)
 
@@ -188,6 +191,11 @@ object LocalNotificationHelper {
             !messageId.isNullOrBlank() -> "msg_$messageId"
             else -> "hash_${title}_${subtitle}_${patientId.orEmpty()}".hashCode().toString()
         }
+        val apptDedupKey = if (!appointmentId.isNullOrBlank() && !appointmentEvent.isNullOrBlank()) {
+            "appt_${appointmentId}_${appointmentEvent}"
+        } else {
+            null
+        }
 
         synchronized(dedupLock) {
             if (SessionManager.hasNotificationBeenShown(currentUserId, dedupKey)) {
@@ -196,9 +204,15 @@ object LocalNotificationHelper {
             if (!messageId.isNullOrBlank() && SessionManager.hasNotificationBeenShown(currentUserId, "msg_$messageId")) {
                 return
             }
+            if (apptDedupKey != null && SessionManager.hasNotificationBeenShown(currentUserId, apptDedupKey)) {
+                return
+            }
             SessionManager.markNotificationShown(currentUserId, dedupKey)
             if (!messageId.isNullOrBlank()) {
                 SessionManager.markNotificationShown(currentUserId, "msg_$messageId")
+            }
+            if (apptDedupKey != null) {
+                SessionManager.markNotificationShown(currentUserId, apptDedupKey)
             }
             if (numericNotifId != null && numericNotifId > SessionManager.getLastShownNotificationIdForUser(currentUserId)) {
                 SessionManager.setLastShownNotificationIdForUser(currentUserId, numericNotifId)
@@ -255,6 +269,14 @@ object LocalNotificationHelper {
             }
             if (!messageId.isNullOrBlank()) {
                 putExtra("extra_message_id", messageId)
+            }
+            if (!appointmentId.isNullOrBlank()) {
+                putExtra("extra_appointment_id", appointmentId)
+                putExtra("appointment_id", appointmentId)
+            }
+            if (!appointmentDate.isNullOrBlank()) {
+                putExtra("extra_appointment_date", appointmentDate)
+                putExtra("appointment_date", appointmentDate)
             }
         }
 

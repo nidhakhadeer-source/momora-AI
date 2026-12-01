@@ -82,27 +82,32 @@ object FcmTokenManager {
         }
     }
 
-    fun unregisterToken() {
-        val currentToken = getToken() ?: return
-        val authToken = SessionManager.getToken()
-
+    fun unregisterToken(capturedAuthToken: String? = SessionManager.getToken()) {
         CoroutineScope(Dispatchers.IO).launch {
-            if (!authToken.isNullOrBlank()) {
-                try {
-                    val response = RetrofitClient.apiService.unregisterDeviceToken(fcmToken = currentToken)
-                    Log.d(TAG, "Backend token unregistration response: ${response.message}")
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to unregister FCM token from backend: ${e.message}")
-                }
-            }
-
-            try {
-                FirebaseMessaging.getInstance().deleteToken()
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to delete FCM instance token locally: ${e.message}")
-            }
-
-            prefs?.edit()?.remove(KEY_FCM_TOKEN)?.apply()
+            unregisterTokenSuspend(capturedAuthToken)
         }
+    }
+
+    suspend fun unregisterTokenSuspend(capturedAuthToken: String? = SessionManager.getToken()) {
+        val currentToken = getToken() ?: return
+        if (!capturedAuthToken.isNullOrBlank()) {
+            try {
+                val response = RetrofitClient.apiService.unregisterDeviceToken(
+                    fcmToken = currentToken,
+                    authHeader = "Bearer $capturedAuthToken"
+                )
+                Log.d(TAG, "Backend token unregistration response: ${response.message}")
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to unregister FCM token from backend: ${e.message}")
+            }
+        }
+
+        try {
+            FirebaseMessaging.getInstance().deleteToken()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to delete FCM instance token locally: ${e.message}")
+        }
+
+        prefs?.edit()?.remove(KEY_FCM_TOKEN)?.apply()
     }
 }

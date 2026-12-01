@@ -69,6 +69,10 @@ class MainActivity : ComponentActivity() {
             ?: intent.getStringExtra("patient_name")
         val doctorId = intent.getStringExtra("extra_doctor_id")
             ?: intent.getStringExtra("doctor_id")
+        val appointmentId = intent.getStringExtra("extra_appointment_id")
+            ?: intent.getStringExtra("appointment_id")
+        val appointmentDate = intent.getStringExtra("extra_appointment_date")
+            ?: intent.getStringExtra("appointment_date")
         val notificationId = intent.getStringExtra(MomoraFirebaseMessagingService.EXTRA_NOTIFICATION_ID)
             ?: intent.getStringExtra("extra_notification_id")
             ?: intent.getStringExtra("notification_id")
@@ -77,7 +81,9 @@ class MainActivity : ComponentActivity() {
             ?: intent.getStringExtra("role")
         val recipientUserId = if (intent.hasExtra("extra_recipient_user_id")) {
             intent.getIntExtra("extra_recipient_user_id", -1).takeIf { it > 0 }
-        } else null
+        } else {
+            intent.getStringExtra("recipient_user_id")?.toIntOrNull()?.takeIf { it > 0 }
+        }
 
         if (!patientId.isNullOrBlank()) {
             com.example.SIMATS.navigation.SelectedPatientHolder.selectedPatientId = patientId
@@ -91,6 +97,8 @@ class MainActivity : ComponentActivity() {
                     patientId = patientId,
                     patientName = patientName,
                     doctorId = doctorId,
+                    appointmentId = appointmentId,
+                    appointmentDate = appointmentDate,
                     notificationId = notificationId,
                     targetRole = targetRole,
                     recipientUserId = recipientUserId
@@ -99,6 +107,10 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(MomoraFirebaseMessagingService.EXTRA_TARGET_SCREEN)
             intent.removeExtra("extra_target_screen")
             intent.removeExtra("screen")
+            intent.removeExtra("extra_appointment_id")
+            intent.removeExtra("appointment_id")
+            intent.removeExtra("extra_appointment_date")
+            intent.removeExtra("appointment_date")
         }
     }
 }
