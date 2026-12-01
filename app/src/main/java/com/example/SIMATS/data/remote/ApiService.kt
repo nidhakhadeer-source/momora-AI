@@ -82,6 +82,11 @@ interface ApiService {
         @Field("dateOfBirth") dateOfBirth: String? = null
     ): SignUpResponse
 
+    @POST("auth/logout.php")
+    suspend fun logout(
+        @retrofit2.http.Header("Authorization") authHeader: String
+    ): BaseResponse
+
     // -------------------------------------------------------------------------
     // Patient Profile
     // -------------------------------------------------------------------------
