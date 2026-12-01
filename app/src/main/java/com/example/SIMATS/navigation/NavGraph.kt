@@ -11,6 +11,9 @@ import com.example.SIMATS.data.local.SessionManager
 import com.example.SIMATS.data.model.NotificationType
 import com.example.SIMATS.data.model.UserAuthState
 import com.example.SIMATS.data.model.UserRole
+import com.example.SIMATS.data.repository.NotificationRepositoryImpl
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 import com.example.SIMATS.ui.adddoctor.AddDoctorScreen
 import com.example.SIMATS.ui.adddoctor.AddDoctorViewModel
 import com.example.SIMATS.ui.admindashboard.AdminDashboardScreen
@@ -192,6 +195,7 @@ fun AppNavHost() {
     var selectedLoginRole by remember { mutableStateOf(UserRole.PATIENT) }
     var selectedPatientId by remember { mutableStateOf<String?>(SelectedPatientHolder.selectedPatientId) }
     var selectedPatientName by remember { mutableStateOf<String?>(SelectedPatientHolder.selectedPatientName) }
+    var conversationRefreshNonce by remember { mutableStateOf(0L) }
 
     LaunchedEffect(Unit) {
         SessionManager.sessionExpiredEvent.collect {
@@ -203,18 +207,37 @@ fun AppNavHost() {
     }
 
     LaunchedEffect(Unit) {
-        NotificationNavigationHolder.pendingRoute.collect { target ->
+        NotificationNavigationHolder.pendingTarget.collect { target ->
             if (SessionManager.isLoggedIn()) {
                 val role = SessionManager.getUserRole()
-                if (SelectedPatientHolder.selectedPatientId != null) {
+                val currentUserId = SessionManager.getUserId()
+
+                val roleMatches = target.targetRole.isNullOrBlank() ||
+                    target.targetRole.equals(role.name, ignoreCase = true)
+                val userMatches = target.recipientUserId == null ||
+                    target.recipientUserId <= 0 ||
+                    target.recipientUserId == currentUserId
+
+                if (!roleMatches || !userMatches) {
+                    NotificationNavigationHolder.clear()
+                    return@collect
+                }
+
+                if (!target.patientId.isNullOrBlank()) {
+                    SelectedPatientHolder.selectedPatientId = target.patientId
+                    SelectedPatientHolder.selectedPatientName = target.patientName
+                    selectedPatientId = target.patientId
+                    selectedPatientName = target.patientName
+                } else if (SelectedPatientHolder.selectedPatientId != null) {
                     selectedPatientId = SelectedPatientHolder.selectedPatientId
                     selectedPatientName = SelectedPatientHolder.selectedPatientName
                 }
-                when (target.lowercase().trim()) {
+
+                when (target.screen.lowercase().trim()) {
                     "appointments", "appointment" -> {
                         currentScreen = if (role == UserRole.DOCTOR) Screen.DoctorSchedule else Screen.AppointmentsCalendar
                     }
-                    "doctor_advice", "advice", "report_review", "patient_message", "doctor_message", "messages", "message" -> {
+                    "contact_doctor", "patient_doctor_advice", "doctor_advice", "advice", "report_review", "patient_message", "doctor_message", "messages", "message" -> {
                         currentScreen = if (role == UserRole.DOCTOR) Screen.DoctorAdvice else Screen.PatientDoctorAdvice
                     }
                     "doctor_schedule" -> {
@@ -241,6 +264,15 @@ fun AppNavHost() {
                             UserRole.DOCTOR -> Screen.DoctorNotifications
                             UserRole.ADMIN -> Screen.AdminNotifications
                         }
+                    }
+                }
+                conversationRefreshNonce = target.nonce
+                val notifIdInt = target.notificationId?.toIntOrNull()
+                if (notifIdInt != null && notifIdInt > 0) {
+                    launch {
+                        try {
+                            NotificationRepositoryImpl().markAsRead(notifIdInt).firstOrNull()
+                        } catch (_: Exception) {}
                     }
                 }
                 NotificationNavigationHolder.clear()
@@ -707,6 +739,11 @@ fun AppNavHost() {
                 currentScreen = Screen.DoctorDashboard
             } else {
                 val patientAdviceViewModel: PatientDoctorAdviceViewModel = viewModel()
+                LaunchedEffect(conversationRefreshNonce) {
+                    if (conversationRefreshNonce > 0L) {
+                        patientAdviceViewModel.refreshConversationSilently()
+                    }
+                }
                 PatientDoctorAdviceScreen(
                     viewModel = patientAdviceViewModel,
                     selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
@@ -743,6 +780,13 @@ fun AppNavHost() {
                             currentScreen = Screen.DoctorSchedule
                         }
                         NotificationType.REPORT_REVIEW, NotificationType.REMINDER -> {
+                            if (!item.patientId.isNullOrBlank()) {
+                                selectedPatientId = item.patientId
+                                selectedPatientName = item.patientName
+                                SelectedPatientHolder.selectedPatientId = item.patientId
+                                SelectedPatientHolder.selectedPatientName = item.patientName
+                            }
+                            conversationRefreshNonce = System.nanoTime()
                             currentScreen = Screen.DoctorAdvice
                         }
                         NotificationType.WEEKLY_DISCOVERY -> {
@@ -904,9 +948,12 @@ fun AppNavHost() {
             val adviceViewModel: DoctorAdviceViewModel = viewModel(
                 key = "doctor_advice_${activePatientId ?: "none"}"
             )
-            LaunchedEffect(activePatientId, activePatientName) {
+            LaunchedEffect(activePatientId, activePatientName, conversationRefreshNonce) {
                 if (!activePatientId.isNullOrBlank()) {
                     adviceViewModel.setPatientId(activePatientId, activePatientName)
+                    if (conversationRefreshNonce > 0L) {
+                        adviceViewModel.refreshConversationOnly()
+                    }
                 }
             }
             DoctorAdviceScreen(

@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.SIMATS.data.local.RealtimeNotificationMonitor
 import com.example.SIMATS.data.model.DoctorPatientMessageItem
 import com.example.SIMATS.data.repository.DoctorAdviceRepository
 import com.example.SIMATS.data.repository.DoctorAdviceRepositoryImpl
@@ -37,6 +38,11 @@ class DoctorAdviceViewModel(
             loadData(id)
         } else {
             loadInboxDefaultPatient()
+        }
+        viewModelScope.launch {
+            RealtimeNotificationMonitor.conversationRefreshSignal.collect {
+                refreshConversationOnly()
+            }
         }
     }
 
@@ -143,6 +149,21 @@ class DoctorAdviceViewModel(
             }
             _uiState.value = _uiState.value.copy(patientName = resolvedName ?: _uiState.value.patientName)
             loadData(id)
+        }
+    }
+
+    fun refreshConversationOnly() {
+        val patIdInt = (currentPatientId ?: SelectedPatientHolder.selectedPatientId)?.toIntOrNull() ?: return
+        viewModelScope.launch {
+            repository.getConversation(patIdInt).collect { result ->
+                result.onSuccess { conv ->
+                    _uiState.value = _uiState.value.copy(
+                        conversation = conv,
+                        messages = conv.messages,
+                        patientName = conv.patientName.ifBlank { _uiState.value.patientName }
+                    )
+                }
+            }
         }
     }
 

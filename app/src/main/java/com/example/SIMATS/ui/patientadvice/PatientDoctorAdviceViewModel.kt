@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.SIMATS.data.local.RealtimeNotificationMonitor
 import com.example.SIMATS.data.model.DoctorPatientMessageItem
 import com.example.SIMATS.data.repository.PatientAdviceRepository
 import com.example.SIMATS.data.repository.PatientAdviceRepositoryImpl
@@ -34,6 +35,35 @@ class PatientDoctorAdviceViewModel(
 
     init {
         loadConversationAndAdvice()
+        viewModelScope.launch {
+            RealtimeNotificationMonitor.conversationRefreshSignal.collect {
+                refreshConversationSilently()
+            }
+        }
+    }
+
+    fun refreshConversationSilently() {
+        viewModelScope.launch {
+            repository.getConversation().collect { result ->
+                result.onSuccess { conv ->
+                    val hasDoc = conv.hasAssignedDoctor &&
+                            conv.doctorId != null &&
+                            conv.doctorId > 0 &&
+                            conv.doctorName.isNotBlank()
+
+                    _uiState.value = _uiState.value.copy(
+                        conversation = conv,
+                        messages = conv.messages,
+                        hasAssignedDoctor = hasDoc,
+                        assignedDoctorName = if (hasDoc) conv.doctorName else "",
+                        assignedDoctorSpecialty = if (hasDoc) conv.doctorSpecialty else "",
+                        assignedDoctorClinic = if (hasDoc) conv.doctorClinic else "",
+                        isLoading = false,
+                        errorMessage = null
+                    )
+                }
+            }
+        }
     }
 
     fun onEvent(event: PatientDoctorAdviceUiEvent) {
