@@ -141,6 +141,7 @@ object SessionManager {
                 .commit()
         }
         FcmTokenManager.syncTokenWithBackend()
+        RealtimeNotificationMonitor.onSessionChanged()
     }
 
     fun getToken(): String? {
@@ -320,6 +321,7 @@ object SessionManager {
     }
 
     fun clearSession() {
+        RealtimeNotificationMonitor.stop()
         FcmTokenManager.unregisterToken()
         com.example.SIMATS.ui.duedate.PregnancyDataHolder.clear()
         memToken = null
@@ -427,14 +429,67 @@ object SessionManager {
     }
 
     fun getLastShownNotificationId(): Int {
-        return sharedPreferences?.getInt(KEY_LAST_SHOWN_NOTIFICATION_ID, 0) ?: 0
+        return getLastShownNotificationIdForUser(getUserId())
     }
 
     fun setLastShownNotificationId(id: Int) {
+        setLastShownNotificationIdForUser(getUserId(), id)
+    }
+
+    fun getLastShownNotificationIdForUser(userId: Int): Int {
+        if (userId <= 0) return 0
+        val scopedKey = "${KEY_LAST_SHOWN_NOTIFICATION_ID}_u_$userId"
+        return sharedPreferences?.getInt(scopedKey, 0) ?: 0
+    }
+
+    fun setLastShownNotificationIdForUser(userId: Int, id: Int) {
+        if (userId <= 0) return
+        val scopedKey = "${KEY_LAST_SHOWN_NOTIFICATION_ID}_u_$userId"
         sharedPreferences?.let { prefs ->
             prefs.edit()
-                .putInt(KEY_LAST_SHOWN_NOTIFICATION_ID, id)
+                .putInt(scopedKey, id)
                 .commit()
+        }
+    }
+
+    fun isNotificationWatermarkSeeded(userId: Int): Boolean {
+        if (userId <= 0) return false
+        return sharedPreferences?.getBoolean("key_notif_seeded_u_$userId", false) ?: false
+    }
+
+    fun setNotificationWatermarkSeeded(userId: Int, seeded: Boolean) {
+        if (userId <= 0) return
+        sharedPreferences?.let { prefs ->
+            prefs.edit()
+                .putBoolean("key_notif_seeded_u_$userId", seeded)
+                .commit()
+        }
+    }
+
+    fun hasNotificationBeenShown(userId: Int, dedupKey: String): Boolean {
+        if (userId <= 0 || dedupKey.isBlank()) return false
+        val raw = sharedPreferences?.getString("key_shown_notif_keys_u_$userId", "") ?: ""
+        if (raw.isBlank()) return false
+        return raw.split(",").any { it == dedupKey }
+    }
+
+    fun markNotificationShown(userId: Int, dedupKey: String) {
+        if (userId <= 0 || dedupKey.isBlank()) return
+        sharedPreferences?.let { prefs ->
+            val key = "key_shown_notif_keys_u_$userId"
+            val existing = (prefs.getString(key, "") ?: "")
+                .split(",")
+                .filter { it.isNotBlank() }
+                .toMutableList()
+            if (!existing.contains(dedupKey)) {
+                existing.add(dedupKey)
+                val trimmed = if (existing.size > 120) {
+                    existing.takeLast(120)
+                } else {
+                    existing
+                }
+                prefs.edit().putString(key, trimmed.joinToString(",")).commit()
+            }
         }
     }
 }

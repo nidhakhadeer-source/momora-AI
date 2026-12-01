@@ -40,7 +40,7 @@ class NotificationRepositoryImpl : NotificationRepository {
                 val list = response.data
                 val unread = list.count { !it.isRead }
                 NotificationStateManager.setUnreadCount(unread)
-                LocalNotificationHelper.postAdminAlertIfNeeded(list)
+                LocalNotificationHelper.processIncomingNotifications(list)
                 emit(Result.success(list))
             } else {
                 emit(Result.failure(Exception(response.message ?: "Failed to load notifications")))

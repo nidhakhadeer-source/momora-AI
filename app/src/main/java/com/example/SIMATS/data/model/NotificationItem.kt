@@ -9,6 +9,8 @@ import java.lang.reflect.Type
 
 data class NotificationItem(
     val id: String = "",
+    @SerializedName(value = "userId", alternate = ["user_id"])
+    val userId: Int? = null,
     val title: String = "",
     val subtitle: String = "",
     @SerializedName(value = "detailText", alternate = ["detail_text"])
@@ -20,7 +22,19 @@ data class NotificationItem(
     @JsonAdapter(NotificationTypeAdapter::class)
     val type: NotificationType? = NotificationType.REMINDER,
     @SerializedName("created_at")
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    @SerializedName(value = "targetScreen", alternate = ["target_screen"])
+    val targetScreen: String? = null,
+    @SerializedName(value = "patientId", alternate = ["patient_id", "related_patient_id"])
+    val patientId: String? = null,
+    @SerializedName(value = "patientName", alternate = ["patient_name", "related_patient_name"])
+    val patientName: String? = null,
+    @SerializedName(value = "doctorId", alternate = ["doctor_id", "related_doctor_id"])
+    val doctorId: String? = null,
+    @SerializedName(value = "doctorName", alternate = ["doctor_name", "related_doctor_name"])
+    val doctorName: String? = null,
+    @SerializedName(value = "messageId", alternate = ["message_id", "related_message_id"])
+    val messageId: String? = null
 ) {
     val safeType: NotificationType
         get() = type ?: NotificationType.REMINDER

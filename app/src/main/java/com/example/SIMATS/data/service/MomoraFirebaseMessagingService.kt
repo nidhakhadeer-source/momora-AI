@@ -15,6 +15,7 @@ import com.example.SIMATS.MainActivity
 import com.example.SIMATS.R
 import com.example.SIMATS.data.local.FcmTokenManager
 import com.example.SIMATS.data.local.LocalNotificationHelper
+import com.example.SIMATS.data.local.RealtimeNotificationMonitor
 import com.example.SIMATS.data.local.SessionManager
 import com.example.SIMATS.data.model.UserRole
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -49,36 +50,46 @@ class MomoraFirebaseMessagingService : FirebaseMessagingService() {
 
         val title = notification?.title ?: data["title"] ?: "Momora AI"
         val subtitle = notification?.body ?: data["subtitle"] ?: data["body"] ?: ""
-        val targetRole = data["role"]?.lowercase()?.trim()
+        val targetRole = (data["recipient_role"] ?: data["role"])?.lowercase()?.trim()
         val targetScreen = data["screen"] ?: "notifications"
         val notificationIdStr = data["notification_id"] ?: System.currentTimeMillis().toString()
         val type = data["type"] ?: ""
         val patientId = data["patient_id"] ?: data["extra_patient_id"]
         val patientName = data["patient_name"] ?: data["extra_patient_name"]
+        val doctorId = data["doctor_id"]
+        val doctorName = data["doctor_name"]
+        val messageId = data["message_id"]
+        val recipientUserId = data["recipient_user_id"]?.toIntOrNull()
+        val senderId = data["sender_id"]?.toIntOrNull()
 
-        // 2. Role Security Check: Never mix patient, doctor, and admin notifications
-        if (SessionManager.isLoggedIn()) {
-            val currentRole = SessionManager.getUserRole()
-            if (!targetRole.isNullOrBlank()) {
-                val matchesCurrentRole = when (currentRole) {
-                    UserRole.PATIENT -> targetRole == "patient"
-                    UserRole.DOCTOR -> targetRole == "doctor"
-                    UserRole.ADMIN -> targetRole == "admin"
-                }
-                if (!matchesCurrentRole) {
-                    Log.w(TAG, "Notification intended for role '$targetRole' ignored because logged in as '$currentRole'")
-                    return
-                }
+        // 2. Security checks: Never notify logged-out user, wrong account, wrong role, or message sender
+        if (!SessionManager.isLoggedIn()) {
+            Log.d(TAG, "Notification ignored because user is not currently authenticated")
+            return
+        }
+        val currentUserId = SessionManager.getUserId()
+        val currentRole = SessionManager.getUserRole()
+        if (recipientUserId != null && recipientUserId > 0 && recipientUserId != currentUserId) {
+            Log.w(TAG, "Notification intended for user '$recipientUserId' ignored because current user is '$currentUserId'")
+            return
+        }
+        if (senderId != null && senderId > 0 && senderId == currentUserId) {
+            Log.d(TAG, "Self-notification ignored for sender '$senderId'")
+            return
+        }
+        if (!targetRole.isNullOrBlank()) {
+            val matchesCurrentRole = when (currentRole) {
+                UserRole.PATIENT -> targetRole == "patient"
+                UserRole.DOCTOR -> targetRole == "doctor"
+                UserRole.ADMIN -> targetRole == "admin"
             }
-        } else {
-            // Logged-out users should not receive personalized clinical or appointment notifications
-            if (!targetRole.isNullOrBlank()) {
-                Log.d(TAG, "Notification ignored because user is not currently authenticated")
+            if (!matchesCurrentRole) {
+                Log.w(TAG, "Notification intended for role '$targetRole' ignored because logged in as '$currentRole'")
                 return
             }
         }
 
-        // 3. Display heads-up banner via high-importance channel across all app states
+        // 3. Display heads-up banner via high-importance channel with deduplication across all app states
         LocalNotificationHelper.postHeadsUpNotification(
             context = applicationContext,
             title = title,
@@ -88,8 +99,14 @@ class MomoraFirebaseMessagingService : FirebaseMessagingService() {
             notificationId = notificationIdStr,
             type = type,
             patientId = patientId,
-            patientName = patientName
+            patientName = patientName,
+            recipientUserId = recipientUserId,
+            senderId = senderId,
+            doctorId = doctorId,
+            doctorName = doctorName,
+            messageId = messageId
         )
+        RealtimeNotificationMonitor.notifyConversationRefresh()
     }
 
     private fun showHeadsUpNotification(
