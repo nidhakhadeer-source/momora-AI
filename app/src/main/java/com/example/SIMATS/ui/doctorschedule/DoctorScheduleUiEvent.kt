@@ -10,6 +10,8 @@ sealed interface DoctorScheduleUiEvent {
         val newDate: String,
         val newTime: String
     ) : DoctorScheduleUiEvent
+    data class OnConfirmAppointment(val appointmentId: Int) : DoctorScheduleUiEvent
+    data class OnCancelAppointment(val appointmentId: Int) : DoctorScheduleUiEvent
     data object OnManageAvailabilityClicked : DoctorScheduleUiEvent
     data object OnCalendarClicked : DoctorScheduleUiEvent
     data object OnRetryClicked : DoctorScheduleUiEvent

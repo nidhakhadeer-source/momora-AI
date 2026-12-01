@@ -51,6 +51,15 @@ class AppointmentsCalendarViewModel(
             AppointmentsCalendarUiEvent.OnConfirmAppointmentClicked -> {
                 confirmBooking()
             }
+            is AppointmentsCalendarUiEvent.OnRescheduleUpcomingAppointment -> {
+                rescheduleUpcomingAppointment(event.appointmentId, event.newDate, event.newTime)
+            }
+            is AppointmentsCalendarUiEvent.OnCancelUpcomingAppointment -> {
+                cancelUpcomingAppointment(event.appointmentId)
+            }
+            AppointmentsCalendarUiEvent.OnClearActionMessage -> {
+                _uiState.value = _uiState.value.copy(actionMessage = null)
+            }
             AppointmentsCalendarUiEvent.OnDismissConfirmationDialog -> {
                 _uiState.value = _uiState.value.copy(isConfirmedSuccess = false, confirmationMessage = null)
             }
@@ -307,6 +316,7 @@ class AppointmentsCalendarViewModel(
                             isConfirmedSuccess = true,
                             confirmationMessage = "Your in-person appointment with $doctor on $dateText at $timeText has been confirmed."
                         )
+                        loadData()
                     }.onFailure { err ->
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
@@ -314,6 +324,52 @@ class AppointmentsCalendarViewModel(
                         )
                     }
                 }
+        }
+    }
+
+    private fun rescheduleUpcomingAppointment(appointmentId: Int, newDate: String, newTime: String) {
+        _uiState.value = _uiState.value.copy(isManagingAppointment = true, actionMessage = null, errorMessage = null)
+        viewModelScope.launch {
+            repository.rescheduleAppointment(appointmentId, newDate, newTime).collect { result ->
+                result.fold(
+                    onSuccess = { msg ->
+                        _uiState.value = _uiState.value.copy(
+                            isManagingAppointment = false,
+                            actionMessage = msg
+                        )
+                        loadData()
+                    },
+                    onFailure = { err ->
+                        _uiState.value = _uiState.value.copy(
+                            isManagingAppointment = false,
+                            errorMessage = err.message ?: "Failed to reschedule appointment"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    private fun cancelUpcomingAppointment(appointmentId: Int) {
+        _uiState.value = _uiState.value.copy(isManagingAppointment = true, actionMessage = null, errorMessage = null)
+        viewModelScope.launch {
+            repository.cancelAppointment(appointmentId).collect { result ->
+                result.fold(
+                    onSuccess = { msg ->
+                        _uiState.value = _uiState.value.copy(
+                            isManagingAppointment = false,
+                            actionMessage = msg
+                        )
+                        loadData()
+                    },
+                    onFailure = { err ->
+                        _uiState.value = _uiState.value.copy(
+                            isManagingAppointment = false,
+                            errorMessage = err.message ?: "Failed to cancel appointment"
+                        )
+                    }
+                )
+            }
         }
     }
 

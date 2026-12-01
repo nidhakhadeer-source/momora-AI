@@ -25,15 +25,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -174,11 +178,32 @@ fun DoctorScheduleScreen(
         }
     }
 
+    var showCancelDialog by remember { mutableStateOf(false) }
+
     DoctorScheduleScreenContent(
         modifier = modifier,
         uiState = uiState,
         onDateTabSelected = { index -> viewModel.onEvent(DoctorScheduleUiEvent.OnDateTabSelected(index)) },
         onRescheduleClick = { showReschedulePicker() },
+        onConfirmAppointmentClick = {
+            val data = uiState.scheduleData
+            val apptId = data?.mainAppointment?.id?.toIntOrNull()
+                ?: data?.appointments?.firstOrNull()?.id?.toIntOrNull()
+            if (apptId != null) {
+                viewModel.onEvent(DoctorScheduleUiEvent.OnConfirmAppointment(apptId))
+            }
+        },
+        onCancelAppointmentClick = {
+            val data = uiState.scheduleData
+            val mainAppt = data?.mainAppointment
+            val apptId = mainAppt?.id?.toIntOrNull()
+                ?: data?.appointments?.firstOrNull()?.id?.toIntOrNull()
+            if (apptId == null || mainAppt == null || mainAppt.patientName == "No appointments" || mainAppt.patientName.isBlank()) {
+                Toast.makeText(context, "No appointment available to cancel", Toast.LENGTH_SHORT).show()
+            } else {
+                showCancelDialog = true
+            }
+        },
         onPatientClick = { patientId, patientName ->
             val resolvedId = viewModel.resolvePatientId(patientName, null, patientId)
             SelectedPatientHolder.selectedPatientId = resolvedId
@@ -218,6 +243,33 @@ fun DoctorScheduleScreen(
         },
         selectedNavIndex = selectedNavIndex
     )
+
+    if (showCancelDialog) {
+        val data = uiState.scheduleData
+        val mainAppt = data?.mainAppointment
+        val apptId = mainAppt?.id?.toIntOrNull()
+            ?: data?.appointments?.firstOrNull()?.id?.toIntOrNull()
+        AlertDialog(
+            onDismissRequest = { showCancelDialog = false },
+            title = { Text("Cancel Appointment?", fontWeight = FontWeight.Bold) },
+            text = { Text("This will cancel the appointment with ${mainAppt?.patientName ?: "the patient"} and notify them.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCancelDialog = false
+                    if (apptId != null) {
+                        viewModel.onEvent(DoctorScheduleUiEvent.OnCancelAppointment(apptId))
+                    }
+                }) {
+                    Text("Cancel Visit", color = Color(0xFFB71C1C), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelDialog = false }) {
+                    Text("Keep")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -269,6 +321,8 @@ fun DoctorScheduleScreenContent(
     selectedNavIndex: Int = 2,
     onDateTabSelected: (Int) -> Unit = {},
     onRescheduleClick: () -> Unit = {},
+    onConfirmAppointmentClick: () -> Unit = {},
+    onCancelAppointmentClick: () -> Unit = {},
     onPatientClick: (String, String) -> Unit = { _, _ -> },
     onViewRecordClick: () -> Unit = {},
     onManageAvailabilityClick: () -> Unit = {},
@@ -1019,6 +1073,54 @@ fun DoctorScheduleScreenContent(
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if ((mainAppt?.statusText ?: "").equals("Scheduled", ignoreCase = true)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(36.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(if (isDark) Color(0xFF1D3328) else MomoraMintBadgeBg)
+                                            .clickable { onConfirmAppointmentClick() },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Confirm",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isDark) Color(0xFF88D4A8) else MomoraMintBadgeText
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (isDark) Color(0xFF3A1D22) else Color(0xFFFDECEA))
+                                        .border(
+                                            1.dp,
+                                            if (isDark) Color(0xFF5D2D35) else Color(0xFFF5C6CB),
+                                            RoundedCornerShape(50)
+                                        )
+                                        .clickable { onCancelAppointmentClick() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Cancel appointment",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDark) Color(0xFFFFB4AB) else Color(0xFFB71C1C)
                                     )
                                 }
                             }

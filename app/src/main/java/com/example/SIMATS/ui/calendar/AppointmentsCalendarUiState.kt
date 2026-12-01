@@ -13,7 +13,9 @@ data class AppointmentsCalendarUiState(
     val monthOffset: Int = 0,
     val selectedNavIndex: Int = 3,
     val isLoading: Boolean = false,
+    val isManagingAppointment: Boolean = false,
     val isConfirmedSuccess: Boolean = false,
     val confirmationMessage: String? = null,
+    val actionMessage: String? = null,
     val errorMessage: String? = null
 )
