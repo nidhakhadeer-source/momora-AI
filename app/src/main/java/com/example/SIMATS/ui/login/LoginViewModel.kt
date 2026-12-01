@@ -3,6 +3,7 @@ package com.example.SIMATS.ui.login
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.SIMATS.data.local.SessionManager
 import com.example.SIMATS.data.model.UserRole
 import com.example.SIMATS.data.repository.AuthRepository
 import com.example.SIMATS.data.repository.AuthRepositoryImpl
@@ -19,13 +20,14 @@ class LoginViewModel(
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
     fun setRole(role: UserRole) {
+        val expiredMessage = SessionManager.consumePendingExpiredMessage()
         _uiState.value = LoginUiState(
             selectedRole = role,
             email = "",
             password = "",
             isPasswordVisible = false,
             isLoading = false,
-            errorMessage = null,
+            errorMessage = expiredMessage,
             isLoginSuccess = false
         )
     }
