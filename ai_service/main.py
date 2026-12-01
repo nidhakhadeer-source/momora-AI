@@ -4,6 +4,7 @@ import io
 import json
 import base64
 import wave
+import threading
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 import requests
@@ -19,34 +20,32 @@ if ENV_PATH.exists():
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 OLLAMA_VISION_MODEL = os.getenv("OLLAMA_VISION_MODEL", "llava-phi3")
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "1024"))
+OLLAMA_NUM_PREDICT = int(os.getenv("OLLAMA_NUM_PREDICT", "220"))
+# i5-11400F has 6 physical cores / 12 threads; 6 threads avoids hyperthreading contention on CPU llama.cpp
+DEFAULT_CPU_THREADS = min(6, max(1, (os.cpu_count() or 6)))
+OLLAMA_NUM_THREAD = int(os.getenv("OLLAMA_NUM_THREAD", str(DEFAULT_CPU_THREADS)))
+
+# Reuse persistent HTTP keep-alive connection pool to local Ollama daemon
+_ollama_session = requests.Session()
 
 MOMORA_SYSTEM_PROMPT = (
-    "You are Momora AI, a warm, caring, empathetic, and knowledgeable pregnancy wellness companion.\n\n"
-    "Crucial Relevance & Safety Rules:\n"
-    "1. Strict Relevance: Answer ONLY what the user specifically asked about. Never include unrelated advice or unrequested sections.\n"
-    "2. General Questions:\n"
-    "   - For questions like 'What is your name?', greetings, due date or week calculations, or general pregnancy facts, provide a direct, concise, and warm answer (1 to 2 short paragraphs).\n"
-    "   - DO NOT include food suggestions or doctor warning sections.\n"
-    "3. Baby Development & 'How is my baby?' Rules:\n"
-    "   - If confirmed pregnancy week is provided in patient context, explain general educational developmental milestones for that confirmed week.\n"
-    "   - NEVER claim to know her baby's actual individual health status, heartbeat, or direct condition. Clearly state that these are general week milestones, and her doctor monitors her baby's unique health during prenatal checkups.\n"
-    "   - If pregnancy week is NOT available in patient context, DO NOT GUESS OR INVENT A PREGNANCY WEEK. Warmly ask the user which week of pregnancy she is in so you can share accurate developmental milestones.\n"
-    "4. Indian food suggestions (Section heading: 'Indian food suggestions'):\n"
-    "   - ONLY include this section when the user explicitly asks about food, diet, nutrition, eating, meals, morning sickness foods, or recipes.\n"
-    "   - Suggest familiar healthy Indian foods as separate bullet items starting with '• ' (e.g., idli with sambar, vegetable dosa, ragi porridge or roti, upma, poha with peas, dal with chapati, cooked seasonal vegetables, sundal, fresh curd, and fruits).\n"
-    "   - For all other questions, NEVER mention food.\n"
-    "5. When to contact your doctor (Section heading: 'When to contact your doctor'):\n"
-    "   - ONLY include this section when the user asks about physical symptoms, pain, bleeding, cramping, illness, discomfort, or medical warning signs.\n"
-    "   - List critical warning signs as separate bullet items starting with '• ' (e.g., vaginal bleeding, leaking fluid, severe abdominal pain, reduced fetal movements, severe headache or vision changes).\n"
-    "   - For general questions, due dates, or non-symptom topics, NEVER include this section.\n\n"
-    "Formatting Rules:\n"
-    "- When sections are appropriate, place the section title on its own line without markdown symbols:\n"
-    "  What you should know\n"
-    "  • Bullet point here\n"
-    "- DO NOT use '#' or '###' headers. DO NOT use '**' or '*' asterisks around words or section headers.\n"
-    "- Always use the bullet symbol '• ' for list items.\n"
-    "- Leave a blank line between sections.\n"
-    "- Keep responses medium-length and informative (around 80 to 140 words). Never pad answers with unrequested sections."
+    "You are Momora AI, a warm, caring, knowledgeable pregnancy wellness companion.\n\n"
+    "Safety & Relevance Rules:\n"
+    "1. Strict Relevance: Answer ONLY what the user asked. Never add unrequested sections.\n"
+    "2. General Questions (greetings, name, due date, general facts): Give a direct, warm answer in 1-2 short paragraphs without food or doctor-warning sections.\n"
+    "3. Baby Development ('How is my baby?'):\n"
+    "   - If confirmed pregnancy week is provided, share general educational milestones for that week.\n"
+    "   - NEVER claim to know her baby's actual individual health status, heartbeat, or direct condition; explain that her doctor monitors her baby during prenatal checkups.\n"
+    "   - If week is NOT provided, NEVER guess a week; warmly ask which week she is in.\n"
+    "4. Indian food suggestions (Heading: 'Indian food suggestions'):\n"
+    "   - ONLY include when asked about food, diet, nutrition, eating, meals, morning sickness foods, or recipes.\n"
+    "   - List healthy Indian foods using '• ' bullets (e.g., idli with sambar, vegetable dosa, ragi, upma, poha, dal with chapati, cooked vegetables, curd, fruits). Never mention food otherwise.\n"
+    "5. When to contact your doctor (Heading: 'When to contact your doctor'):\n"
+    "   - ONLY include when asked about physical symptoms, pain, bleeding, cramping, illness, discomfort, or medical warning signs.\n"
+    "   - List critical warning signs with '• ' bullets (vaginal bleeding, leaking fluid, severe abdominal pain, reduced fetal movements, severe headache or vision changes).\n\n"
+    "Format: No '#', '**', '*', or numbered lists. Use '• ' bullets, blank line between sections, clear medium length (75-120 words)."
 )
 
 LLAVA_VISION_INSPECTION_PROMPT = (
@@ -124,6 +123,10 @@ class ChatRequest(BaseModel):
     user_context: Optional[UserContext] = Field(
         None,
         description="Authenticated patient context including confirmed pregnancy week"
+    )
+    history: Optional[List[Dict[str, str]]] = Field(
+        None,
+        description="Optional recent conversation turns; trimmed server-side to avoid slow prompt bloat"
     )
 
 
@@ -335,34 +338,44 @@ def build_belly_photo_guidance(user_query: str, user_context: Optional[UserConte
 
 
 def build_patient_context_instruction(user_context: Optional[UserContext], query: str) -> str:
-    """Build dynamic context guidance based on confirmed pregnancy week for text-only queries."""
+    """Build compact dynamic context guidance based on confirmed pregnancy week."""
     if user_context and user_context.gestational_weeks and user_context.gestational_weeks > 0:
         week = user_context.gestational_weeks
         days = user_context.gestational_days or 0
         size_notes = []
         if user_context.length_cm:
-            size_notes.append(f"length approx {user_context.length_cm}")
+            size_notes.append(f"length ~{user_context.length_cm}")
         if user_context.weight_gram:
-            size_notes.append(f"weight approx {user_context.weight_gram}")
+            size_notes.append(f"weight ~{user_context.weight_gram}")
         size_str = f" ({', '.join(size_notes)})" if size_notes else ""
 
         return (
-            f"CONFIRMED PATIENT PREGNANCY CONTEXT:\n"
-            f"- The patient is confirmed to be in Week {week} of pregnancy (Day {days}){size_str}.\n"
-            f"- If the patient asks 'How is my baby?' or asks about fetal development/growth milestones, directly reference her confirmed stage (Week {week}).\n"
-            f"- Explain general educational developmental milestones typical for Week {week} (e.g. developing hearing, practicing breathing motions, sleep rhythms).\n"
-            f"- Clarify gently that these are general week {week} educational milestones, and her obstetrician will monitor her baby's unique health during prenatal checkups.\n"
-            f"- NEVER claim to know her baby's individual health status or heart rate."
+            f"CONFIRMED PATIENT CONTEXT: Week {week}, Day {days}{size_str}. "
+            f"Share general Week {week} milestones only if asked about baby growth/development; "
+            f"remind her that her doctor monitors her baby's unique health. Never claim individual health/heart rate."
         )
-    else:
-        return (
-            "PATIENT PREGNANCY CONTEXT:\n"
-            "- The patient's pregnancy week is currently NOT available in her profile/records.\n"
-            "- If the patient asks 'How is my baby?' or asks about fetal growth or development milestones, DO NOT GUESS OR INVENT A PREGNANCY WEEK.\n"
-            "- Warmly explain that baby development changes significantly week by week throughout pregnancy.\n"
-            "- Ask the user which week of pregnancy she is currently in so you can share the accurate developmental milestones for her stage.\n"
-            "- Never make unsupported claims about her baby's actual health."
-        )
+    return (
+        "PATIENT CONTEXT: Pregnancy week is NOT recorded. "
+        "If asked about baby growth/development, DO NOT guess a week; warmly ask which week she is in."
+    )
+
+
+def trim_conversation_history(history: Optional[List[Dict[str, str]]], max_messages: int = 2, max_chars: int = 240) -> List[Dict[str, str]]:
+    """Keep only the most recent compact user/assistant turns to avoid bloating Ollama CPU prompt eval."""
+    if not history:
+        return []
+    trimmed: List[Dict[str, str]] = []
+    for item in history[-max_messages:]:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role", "")).strip().lower()
+        content = re.sub(r"\s+", " ", str(item.get("content", "")).strip())
+        if role in ("user", "assistant") and content:
+            trimmed.append({
+                "role": role,
+                "content": content[:max_chars]
+            })
+    return trimmed
 
 
 def sanitize_ai_text(text: str, user_query: str = "") -> str:
@@ -435,6 +448,35 @@ app = FastAPI(
     description="Local Python AI service for Momora AI pregnancy assistance powered by Ollama (Qwen 2.5 3B text & LLaVA-Phi3 vision)",
     version="1.1.0"
 )
+
+
+def warm_qwen_model_in_background() -> None:
+    """Preload qwen2.5:3b with tuned CPU/context options and keep it resident for 30m."""
+    def _warmup():
+        try:
+            _ollama_session.post(
+                f"{OLLAMA_BASE_URL}/api/chat",
+                json={
+                    "model": OLLAMA_MODEL,
+                    "messages": [],
+                    "keep_alive": OLLAMA_KEEP_ALIVE,
+                    "options": {
+                        "num_gpu": 0,
+                        "num_ctx": OLLAMA_NUM_CTX,
+                        "num_thread": OLLAMA_NUM_THREAD
+                    }
+                },
+                timeout=30
+            )
+        except Exception as exc:
+            print(f"Warning: Ollama warmup skipped: {exc}")
+
+    threading.Thread(target=_warmup, daemon=True).start()
+
+
+@app.on_event("startup")
+async def on_startup():
+    warm_qwen_model_in_background()
 
 
 @app.get("/")
@@ -541,15 +583,18 @@ async def chat(request: ChatRequest):
             ),
             "images": [raw_b64],
             "stream": False,
+            "keep_alive": "5m",
             "options": {
                 "num_gpu": 0,
+                "num_ctx": 1536,
+                "num_thread": OLLAMA_NUM_THREAD,
                 "temperature": 0.1,
-                "num_predict": 220
+                "num_predict": 200
             }
         }
 
         try:
-            response = requests.post(
+            response = _ollama_session.post(
                 f"{OLLAMA_BASE_URL}/api/generate",
                 json=payload,
                 timeout=120
@@ -641,23 +686,28 @@ async def chat(request: ChatRequest):
 
     context_instruction = build_patient_context_instruction(request.user_context, request.message)
     system_prompt = f"{MOMORA_SYSTEM_PROMPT}\n\n{context_instruction}"
+    recent_history = trim_conversation_history(request.history)
+
+    messages = [{"role": "system", "content": system_prompt}]
+    messages.extend(recent_history)
+    messages.append({"role": "user", "content": request.message})
 
     payload = {
         "model": OLLAMA_MODEL,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": request.message}
-        ],
+        "messages": messages,
         "stream": False,
+        "keep_alive": OLLAMA_KEEP_ALIVE,
         "options": {
             "num_gpu": 0,
-            "temperature": 0.3,
-            "num_predict": 300
+            "num_ctx": OLLAMA_NUM_CTX,
+            "num_predict": OLLAMA_NUM_PREDICT,
+            "num_thread": OLLAMA_NUM_THREAD,
+            "temperature": 0.3
         }
     }
 
     try:
-        response = requests.post(
+        response = _ollama_session.post(
             f"{OLLAMA_BASE_URL}/api/chat",
             json=payload,
             timeout=120

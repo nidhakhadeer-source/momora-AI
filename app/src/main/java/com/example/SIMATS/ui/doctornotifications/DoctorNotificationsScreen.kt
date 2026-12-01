@@ -1,6 +1,5 @@
 package com.example.SIMATS.ui.doctornotifications
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,10 +69,6 @@ fun DoctorNotificationsScreen(
     onNavTabSelected: (Int) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
-
-    BackHandler {
-        onNavigateBack()
-    }
 
     DoctorNotificationsScreenContent(
         modifier = modifier,

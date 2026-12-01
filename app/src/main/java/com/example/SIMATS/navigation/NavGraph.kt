@@ -1,19 +1,27 @@
 package com.example.SIMATS.navigation
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.SIMATS.data.local.SessionManager
 import com.example.SIMATS.data.model.NotificationType
 import com.example.SIMATS.data.model.UserAuthState
 import com.example.SIMATS.data.model.UserRole
 import com.example.SIMATS.data.repository.NotificationRepositoryImpl
-import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.launch
 import com.example.SIMATS.ui.adddoctor.AddDoctorScreen
 import com.example.SIMATS.ui.adddoctor.AddDoctorViewModel
 import com.example.SIMATS.ui.admindashboard.AdminDashboardScreen
@@ -30,15 +38,17 @@ import com.example.SIMATS.ui.babydevelopment.BabyDevelopmentViewModel
 import com.example.SIMATS.ui.bloodpressure.BloodPressureScreen
 import com.example.SIMATS.ui.bloodpressure.BloodPressureViewModel
 import com.example.SIMATS.ui.calendar.AppointmentsCalendarScreen
+import com.example.SIMATS.ui.calendar.AppointmentsCalendarUiEvent
 import com.example.SIMATS.ui.calendar.AppointmentsCalendarViewModel
 import com.example.SIMATS.ui.doctoradvice.DoctorAdviceScreen
 import com.example.SIMATS.ui.doctoradvice.DoctorAdviceViewModel
 import com.example.SIMATS.ui.doctoravailability.DoctorAvailabilityScreen
 import com.example.SIMATS.ui.doctoravailability.DoctorAvailabilityViewModel
 import com.example.SIMATS.ui.doctornotifications.DoctorNotificationsScreen
-import com.example.SIMATS.ui.doctorschedule.DoctorScheduleScreen
 import com.example.SIMATS.ui.doctorprofile.DoctorProfileScreen
 import com.example.SIMATS.ui.doctorprofile.DoctorProfileViewModel
+import com.example.SIMATS.ui.doctorschedule.DoctorScheduleScreen
+import com.example.SIMATS.ui.doctorschedule.DoctorScheduleUiEvent
 import com.example.SIMATS.ui.doctorschedule.DoctorScheduleViewModel
 import com.example.SIMATS.ui.duedate.DueDateScreen
 import com.example.SIMATS.ui.duedate.DueDateViewModel
@@ -85,6 +95,8 @@ import com.example.SIMATS.ui.symptom.SymptomLoggerScreen
 import com.example.SIMATS.ui.symptom.SymptomLoggerViewModel
 import com.example.SIMATS.ui.weight.WeightTrackerScreen
 import com.example.SIMATS.ui.weight.WeightTrackerViewModel
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 
 private val PatientScreens: Set<Screen> = setOf(
     Screen.Home,
@@ -126,6 +138,22 @@ private val AdminScreens: Set<Screen> = setOf(
     Screen.AdminNotifications
 )
 
+private val AuthScreens: Set<Screen> = setOf(
+    Screen.Onboarding,
+    Screen.RoleSelect,
+    Screen.Login,
+    Screen.SignUp
+)
+
+private fun rootDashboardForRole(role: UserRole): Screen = when (role) {
+    UserRole.PATIENT -> Screen.Home
+    UserRole.DOCTOR -> Screen.DoctorDashboard
+    UserRole.ADMIN -> Screen.AdminDashboard
+}
+
+private fun isRootDashboard(screen: Screen): Boolean =
+    screen == Screen.Home || screen == Screen.DoctorDashboard || screen == Screen.AdminDashboard
+
 /**
  * Computes the bottom navigation tab highlight index strictly from the active screen.
  */
@@ -154,8 +182,7 @@ fun getSelectedNavIndexForScreen(screen: Screen): Int = when (screen) {
 
 /**
  * Route guard:
- * If user role is DOCTOR, never route to patient screens;
- * if user role is PATIENT, never route to doctor screens.
+ * Prevents cross-role screen access and blocks navigation back to auth/welcome screens while authenticated.
  */
 private fun sanitizeScreenForRole(target: Screen): Screen {
     if (!SessionManager.isLoggedIn()) {
@@ -165,23 +192,20 @@ private fun sanitizeScreenForRole(target: Screen): Screen {
         UserRole.DOCTOR -> {
             when {
                 target == Screen.Notifications -> Screen.DoctorNotifications
-                target in PatientScreens -> Screen.DoctorDashboard
-                target in AdminScreens -> Screen.DoctorDashboard
+                target in PatientScreens || target in AdminScreens || target in AuthScreens -> Screen.DoctorDashboard
                 else -> target
             }
         }
         UserRole.PATIENT -> {
             when {
-                target in DoctorScreens -> Screen.Home
-                target in AdminScreens -> Screen.Home
+                target in DoctorScreens || target in AdminScreens || target in AuthScreens -> Screen.Home
                 else -> target
             }
         }
         UserRole.ADMIN -> {
             when {
                 target == Screen.Notifications -> Screen.AdminNotifications
-                target in PatientScreens -> Screen.AdminDashboard
-                target in DoctorScreens -> Screen.AdminDashboard
+                target in PatientScreens || target in DoctorScreens || target in AuthScreens -> Screen.AdminDashboard
                 else -> target
             }
         }
@@ -190,13 +214,109 @@ private fun sanitizeScreenForRole(target: Screen): Screen {
 
 @Composable
 fun AppNavHost() {
+    val activity = LocalContext.current as? Activity
     var currentScreen by remember { mutableStateOf<Screen>(Screen.Splash) }
-    var notificationBackScreen by remember { mutableStateOf<Screen>(Screen.Home) }
+    val backStack = remember { mutableStateListOf<Screen>() }
+    var showExitDialog by remember { mutableStateOf(false) }
+
     var selectedLoginRole by remember { mutableStateOf(UserRole.PATIENT) }
     var selectedPatientId by remember { mutableStateOf<String?>(SelectedPatientHolder.selectedPatientId) }
     var selectedPatientName by remember { mutableStateOf<String?>(SelectedPatientHolder.selectedPatientName) }
     var selectedScheduleDate by remember { mutableStateOf<String?>(null) }
     var conversationRefreshNonce by remember { mutableStateOf(0L) }
+
+    fun navigateAsRoot(target: Screen) {
+        showExitDialog = false
+        backStack.clear()
+        currentScreen = sanitizeScreenForRole(target)
+    }
+
+    fun navigateTo(target: Screen) {
+        showExitDialog = false
+        val safeTarget = sanitizeScreenForRole(target)
+        if (safeTarget == currentScreen) return
+        if (isRootDashboard(safeTarget)) {
+            backStack.clear()
+            currentScreen = safeTarget
+            return
+        }
+        if (currentScreen != Screen.Splash && currentScreen != Screen.NavMenu) {
+            if (!SessionManager.isLoggedIn() || currentScreen !in AuthScreens) {
+                if (backStack.size >= 30) {
+                    backStack.removeAt(0)
+                }
+                backStack.add(currentScreen)
+            }
+        }
+        currentScreen = safeTarget
+    }
+
+    fun navigateBack() {
+        if (showExitDialog) {
+            showExitDialog = false
+            return
+        }
+
+        val loggedIn = SessionManager.isLoggedIn()
+        val roleRoot = if (loggedIn) rootDashboardForRole(SessionManager.getUserRole()) else null
+
+        if (loggedIn && roleRoot != null && currentScreen == roleRoot) {
+            showExitDialog = true
+            return
+        }
+
+        while (backStack.isNotEmpty()) {
+            val previous = backStack.removeAt(backStack.lastIndex)
+            if (loggedIn && (previous in AuthScreens || previous == Screen.Splash)) {
+                continue
+            }
+            val safePrev = sanitizeScreenForRole(previous)
+            if (safePrev != currentScreen) {
+                currentScreen = safePrev
+                return
+            }
+        }
+
+        if (loggedIn && roleRoot != null) {
+            if (currentScreen != roleRoot) {
+                currentScreen = roleRoot
+            } else {
+                showExitDialog = true
+            }
+        } else if (currentScreen == Screen.Login || currentScreen == Screen.SignUp) {
+            currentScreen = Screen.RoleSelect
+        } else {
+            activity?.finish()
+        }
+    }
+
+    fun onPatientTab(index: Int) {
+        when (index) {
+            0 -> navigateTo(Screen.Home)
+            1 -> navigateTo(Screen.DueDate)
+            2 -> navigateTo(Screen.AiChat)
+            3 -> navigateTo(Screen.AppointmentsCalendar)
+            4 -> navigateTo(Screen.Profile)
+        }
+    }
+
+    fun onDoctorTab(index: Int) {
+        when (index) {
+            0 -> navigateTo(Screen.DoctorDashboard)
+            1 -> navigateTo(Screen.AssignedPatients)
+            2 -> navigateTo(Screen.DoctorSchedule)
+            3 -> navigateTo(Screen.DoctorAdvice)
+        }
+    }
+
+    fun onAdminTab(index: Int) {
+        when (index) {
+            0 -> navigateTo(Screen.AdminDashboard)
+            1 -> navigateTo(Screen.ManageDoctors)
+            2 -> navigateTo(Screen.ManagePatients)
+            3 -> navigateTo(Screen.AdminSettings)
+        }
+    }
 
     LaunchedEffect(Unit) {
         SessionManager.sessionExpiredEvent.collect { expiredRole ->
@@ -205,7 +325,7 @@ fun AppNavHost() {
             selectedPatientName = null
             selectedScheduleDate = null
             selectedLoginRole = expiredRole
-            currentScreen = Screen.Login
+            navigateAsRoot(Screen.Login)
         }
     }
 
@@ -242,39 +362,30 @@ fun AppNavHost() {
                     selectedScheduleDate = target.appointmentDate
                 }
 
-                when (target.screen.lowercase().trim()) {
-                    "appointments", "appointment" -> {
-                        currentScreen = if (role == UserRole.DOCTOR) Screen.DoctorSchedule else Screen.AppointmentsCalendar
-                    }
-                    "contact_doctor", "patient_doctor_advice", "doctor_advice", "advice", "report_review", "patient_message", "doctor_message", "messages", "message" -> {
-                        currentScreen = if (role == UserRole.DOCTOR) Screen.DoctorAdvice else Screen.PatientDoctorAdvice
-                    }
-                    "doctor_schedule" -> {
-                        if (role == UserRole.DOCTOR) currentScreen = Screen.DoctorSchedule
-                    }
-                    "baby_development", "discovery" -> {
-                        if (role == UserRole.PATIENT) currentScreen = Screen.BabyDevelopment
-                    }
-                    "medication", "reminder" -> {
-                        if (role == UserRole.PATIENT) currentScreen = Screen.Medication
-                    }
-                    "medical_reports" -> {
-                        if (role == UserRole.PATIENT) currentScreen = Screen.MedicalReports
-                    }
-                    "admin_notifications" -> {
-                        if (role == UserRole.ADMIN) currentScreen = Screen.AdminNotifications
-                    }
-                    "doctor_notifications" -> {
-                        if (role == UserRole.DOCTOR) currentScreen = Screen.DoctorNotifications
-                    }
-                    else -> {
-                        currentScreen = when (role) {
-                            UserRole.PATIENT -> Screen.Notifications
-                            UserRole.DOCTOR -> Screen.DoctorNotifications
-                            UserRole.ADMIN -> Screen.AdminNotifications
-                        }
+                val destination = when (target.screen.lowercase().trim()) {
+                    "appointments", "appointment" ->
+                        if (role == UserRole.DOCTOR) Screen.DoctorSchedule else Screen.AppointmentsCalendar
+                    "contact_doctor", "patient_doctor_advice", "doctor_advice", "advice", "report_review", "patient_message", "doctor_message", "messages", "message" ->
+                        if (role == UserRole.DOCTOR) Screen.DoctorAdvice else Screen.PatientDoctorAdvice
+                    "doctor_schedule" ->
+                        if (role == UserRole.DOCTOR) Screen.DoctorSchedule else Screen.Home
+                    "baby_development", "discovery" ->
+                        if (role == UserRole.PATIENT) Screen.BabyDevelopment else rootDashboardForRole(role)
+                    "medication", "reminder" ->
+                        if (role == UserRole.PATIENT) Screen.Medication else rootDashboardForRole(role)
+                    "medical_reports" ->
+                        if (role == UserRole.PATIENT) Screen.MedicalReports else rootDashboardForRole(role)
+                    "admin_notifications" ->
+                        if (role == UserRole.ADMIN) Screen.AdminNotifications else rootDashboardForRole(role)
+                    "doctor_notifications" ->
+                        if (role == UserRole.DOCTOR) Screen.DoctorNotifications else rootDashboardForRole(role)
+                    else -> when (role) {
+                        UserRole.PATIENT -> Screen.Notifications
+                        UserRole.DOCTOR -> Screen.DoctorNotifications
+                        UserRole.ADMIN -> Screen.AdminNotifications
                     }
                 }
+                navigateTo(destination)
                 conversationRefreshNonce = target.nonce
                 val notifIdInt = target.notificationId?.toIntOrNull()
                 if (notifIdInt != null && notifIdInt > 0) {
@@ -298,11 +409,24 @@ fun AppNavHost() {
 
     val activeScreen = sanitizeScreenForRole(currentScreen)
 
+    val shouldInterceptBack = showExitDialog || (
+        activeScreen != Screen.Splash && (
+            backStack.isNotEmpty() ||
+                SessionManager.isLoggedIn() ||
+                activeScreen == Screen.Login ||
+                activeScreen == Screen.SignUp
+            )
+        )
+
+    BackHandler(enabled = shouldInterceptBack) {
+        navigateBack()
+    }
+
     when (activeScreen) {
         Screen.NavMenu -> {
             ScreenMenuScreen(
                 onNavigateToScreen = { screen ->
-                    currentScreen = screen
+                    navigateTo(screen)
                 }
             )
         }
@@ -313,18 +437,14 @@ fun AppNavHost() {
                 onNavigateNext = { authState ->
                     when (authState) {
                         is UserAuthState.Authenticated -> {
-                            when (authState.role) {
-                                UserRole.PATIENT -> currentScreen = Screen.Home
-                                UserRole.DOCTOR -> currentScreen = Screen.DoctorDashboard
-                                UserRole.ADMIN -> currentScreen = Screen.AdminDashboard
-                            }
+                            navigateAsRoot(rootDashboardForRole(authState.role))
                         }
                         is UserAuthState.SessionExpired -> {
                             selectedLoginRole = authState.role
-                            currentScreen = Screen.Login
+                            navigateAsRoot(Screen.Login)
                         }
                         else -> {
-                            currentScreen = Screen.Onboarding
+                            navigateAsRoot(Screen.Onboarding)
                         }
                     }
                 },
@@ -333,7 +453,8 @@ fun AppNavHost() {
                     SelectedPatientHolder.clear()
                     selectedPatientId = null
                     selectedPatientName = null
-                    currentScreen = Screen.RoleSelect
+                    selectedScheduleDate = null
+                    navigateAsRoot(Screen.RoleSelect)
                 }
             )
         }
@@ -343,11 +464,11 @@ fun AppNavHost() {
                 viewModel = onboardingViewModel,
                 onNavigateToLogin = {
                     SessionManager.setOnboardingCompleted(true)
-                    currentScreen = Screen.RoleSelect
+                    navigateTo(Screen.RoleSelect)
                 },
                 onGetStartedComplete = {
                     SessionManager.setOnboardingCompleted(true)
-                    currentScreen = Screen.RoleSelect
+                    navigateTo(Screen.RoleSelect)
                 }
             )
         }
@@ -355,10 +476,10 @@ fun AppNavHost() {
             RoleSelectScreen(
                 onRoleSelected = { role ->
                     selectedLoginRole = role
-                    currentScreen = Screen.Login
+                    navigateTo(Screen.Login)
                 },
                 onNavigateBack = {
-                    currentScreen = Screen.Onboarding
+                    navigateBack()
                 }
             )
         }
@@ -368,19 +489,17 @@ fun AppNavHost() {
                 viewModel = loginViewModel,
                 role = selectedLoginRole,
                 onNavigateBack = {
-                    currentScreen = Screen.RoleSelect
+                    navigateBack()
                 },
                 onLoginSuccess = { role ->
                     SelectedPatientHolder.clear()
                     selectedPatientId = null
-                    when (role) {
-                        UserRole.PATIENT -> currentScreen = Screen.Home
-                        UserRole.DOCTOR -> currentScreen = Screen.DoctorDashboard
-                        UserRole.ADMIN -> currentScreen = Screen.AdminDashboard
-                    }
+                    selectedPatientName = null
+                    selectedScheduleDate = null
+                    navigateAsRoot(rootDashboardForRole(role))
                 },
                 onCreateAccountClick = {
-                    currentScreen = Screen.SignUp
+                    navigateTo(Screen.SignUp)
                 }
             )
         }
@@ -389,13 +508,13 @@ fun AppNavHost() {
             SignUpScreen(
                 viewModel = signUpViewModel,
                 onNavigateBack = {
-                    currentScreen = Screen.RoleSelect
+                    navigateBack()
                 },
                 onNavigateToLogin = {
-                    currentScreen = Screen.RoleSelect
+                    navigateBack()
                 },
                 onRegistrationSuccess = {
-                    currentScreen = Screen.Home
+                    navigateAsRoot(Screen.Home)
                 }
             )
         }
@@ -408,33 +527,20 @@ fun AppNavHost() {
             HomeScreen(
                 viewModel = homeViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onPregnancyDetailsClick = { currentScreen = Screen.DueDate },
-                onBloodPressureClick = { currentScreen = Screen.BloodPressure },
-                onWeightClick = { currentScreen = Screen.WeightTracker },
-                onAskAiClick = { currentScreen = Screen.AiChat },
-                onBabyGrowthClick = { currentScreen = Screen.BabyDevelopment },
-                onNutritionClick = { currentScreen = Screen.Nutrition },
-                onNotificationClick = {
-                    notificationBackScreen = Screen.Home
-                    currentScreen = Screen.Notifications
-                },
-                onProfileClick = {
-                    currentScreen = Screen.Profile
-                },
-                onViewAllDailyCareClick = { currentScreen = Screen.Medication },
-                onMedicationClick = { currentScreen = Screen.Medication },
-                onAppointmentClick = { currentScreen = Screen.AppointmentsCalendar },
-                onDoctorAdviceClick = { currentScreen = Screen.PatientDoctorAdvice },
-                onMedicalReportsClick = { currentScreen = Screen.MedicalReports },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onPregnancyDetailsClick = { navigateTo(Screen.DueDate) },
+                onBloodPressureClick = { navigateTo(Screen.BloodPressure) },
+                onWeightClick = { navigateTo(Screen.WeightTracker) },
+                onAskAiClick = { navigateTo(Screen.AiChat) },
+                onBabyGrowthClick = { navigateTo(Screen.BabyDevelopment) },
+                onNutritionClick = { navigateTo(Screen.Nutrition) },
+                onNotificationClick = { navigateTo(Screen.Notifications) },
+                onProfileClick = { navigateTo(Screen.Profile) },
+                onViewAllDailyCareClick = { navigateTo(Screen.Medication) },
+                onMedicationClick = { navigateTo(Screen.Medication) },
+                onAppointmentClick = { navigateTo(Screen.AppointmentsCalendar) },
+                onDoctorAdviceClick = { navigateTo(Screen.PatientDoctorAdvice) },
+                onMedicalReportsClick = { navigateTo(Screen.MedicalReports) },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.Profile -> {
@@ -442,21 +548,15 @@ fun AppNavHost() {
             ProfileSetupScreen(
                 viewModel = profileViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
+                onNavigateBack = { navigateBack() },
                 onLogoutSuccess = {
-                    currentScreen = Screen.RoleSelect
+                    SelectedPatientHolder.clear()
+                    selectedPatientId = null
+                    selectedPatientName = null
+                    selectedScheduleDate = null
+                    navigateAsRoot(Screen.RoleSelect)
                 },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.DueDate -> {
@@ -464,34 +564,13 @@ fun AppNavHost() {
             DueDateScreen(
                 viewModel = dueDateViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onDoctorCardClick = {
-                    currentScreen = Screen.PatientDoctorAdvice
-                },
-                onNextVisitClick = {
-                    currentScreen = Screen.AppointmentsCalendar
-                },
-                onNotificationClick = {
-                    notificationBackScreen = Screen.DueDate
-                    currentScreen = Screen.Notifications
-                },
-                onBabyDevelopmentClick = {
-                    currentScreen = Screen.BabyDevelopment
-                },
-                onLogSymptomsClick = {
-                    currentScreen = Screen.Symptom
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onDoctorCardClick = { navigateTo(Screen.PatientDoctorAdvice) },
+                onNextVisitClick = { navigateTo(Screen.AppointmentsCalendar) },
+                onNotificationClick = { navigateTo(Screen.Notifications) },
+                onBabyDevelopmentClick = { navigateTo(Screen.BabyDevelopment) },
+                onLogSymptomsClick = { navigateTo(Screen.Symptom) },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.HealthReport -> {
@@ -499,18 +578,8 @@ fun AppNavHost() {
             HealthReportScreen(
                 viewModel = healthReportViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.WeightTracker -> {
@@ -521,18 +590,8 @@ fun AppNavHost() {
             WeightTrackerScreen(
                 viewModel = weightViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.BloodPressure -> {
@@ -543,18 +602,8 @@ fun AppNavHost() {
             BloodPressureScreen(
                 viewModel = bpViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.BabyDevelopment -> {
@@ -562,22 +611,9 @@ fun AppNavHost() {
             BabyDevelopmentScreen(
                 viewModel = babyViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onNotificationClick = {
-                    notificationBackScreen = Screen.BabyDevelopment
-                    currentScreen = Screen.Notifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNotificationClick = { navigateTo(Screen.Notifications) },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.AiChat -> {
@@ -585,18 +621,8 @@ fun AppNavHost() {
             AiChatScreen(
                 viewModel = aiViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.Symptom -> {
@@ -604,22 +630,9 @@ fun AppNavHost() {
             SymptomLoggerScreen(
                 viewModel = symptomViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.DueDate
-                },
-                onNotificationClick = {
-                    notificationBackScreen = Screen.Symptom
-                    currentScreen = Screen.Notifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNotificationClick = { navigateTo(Screen.Notifications) },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.Nutrition -> {
@@ -627,22 +640,9 @@ fun AppNavHost() {
             NutritionPlanScreen(
                 viewModel = nutritionViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onNotificationClick = {
-                    notificationBackScreen = Screen.Nutrition
-                    currentScreen = Screen.Notifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNotificationClick = { navigateTo(Screen.Notifications) },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.Medication -> {
@@ -650,46 +650,23 @@ fun AppNavHost() {
             MedicationRemindersScreen(
                 viewModel = medicationViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.AppointmentsCalendar -> {
             val calendarViewModel: AppointmentsCalendarViewModel = viewModel()
             LaunchedEffect(conversationRefreshNonce) {
                 if (conversationRefreshNonce > 0L) {
-                    calendarViewModel.onEvent(com.example.SIMATS.ui.calendar.AppointmentsCalendarUiEvent.OnRetryClicked)
+                    calendarViewModel.onEvent(AppointmentsCalendarUiEvent.OnRetryClicked)
                 }
             }
             AppointmentsCalendarScreen(
                 viewModel = calendarViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onNotificationClick = {
-                    notificationBackScreen = Screen.AppointmentsCalendar
-                    currentScreen = Screen.Notifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNotificationClick = { navigateTo(Screen.Notifications) },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.MedicalReports -> {
@@ -697,18 +674,8 @@ fun AppNavHost() {
             MedicalReportsScreen(
                 viewModel = reportsViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.Home
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.Notifications -> {
@@ -716,87 +683,55 @@ fun AppNavHost() {
             NotificationsScreen(
                 viewModel = notificationsViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = notificationBackScreen
-                },
+                onNavigateBack = { navigateBack() },
                 onNotificationClick = { item ->
                     when (item.safeType) {
-                        NotificationType.APPOINTMENT -> {
-                            currentScreen = Screen.AppointmentsCalendar
-                        }
-                        NotificationType.REMINDER -> {
-                            currentScreen = Screen.Medication
-                        }
+                        NotificationType.APPOINTMENT -> navigateTo(Screen.AppointmentsCalendar)
+                        NotificationType.REMINDER -> navigateTo(Screen.Medication)
                         NotificationType.REPORT_REVIEW -> {
                             if (item.title.contains("advice", ignoreCase = true) ||
                                 item.subtitle.contains("advice", ignoreCase = true)
                             ) {
-                                currentScreen = Screen.PatientDoctorAdvice
+                                navigateTo(Screen.PatientDoctorAdvice)
                             } else {
-                                currentScreen = Screen.MedicalReports
+                                navigateTo(Screen.MedicalReports)
                             }
                         }
-                        NotificationType.WEEKLY_DISCOVERY -> {
-                            currentScreen = Screen.BabyDevelopment
-                        }
+                        NotificationType.WEEKLY_DISCOVERY -> navigateTo(Screen.BabyDevelopment)
                     }
                 },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.Home
-                        1 -> currentScreen = Screen.DueDate
-                        2 -> currentScreen = Screen.AiChat
-                        3 -> currentScreen = Screen.AppointmentsCalendar
-                        4 -> currentScreen = Screen.Profile
-                    }
-                }
+                onNavTabSelected = ::onPatientTab
             )
         }
         Screen.PatientDoctorAdvice -> {
-            if (SessionManager.getUserRole() == UserRole.DOCTOR) {
-                currentScreen = Screen.DoctorDashboard
-            } else {
-                val patientAdviceViewModel: PatientDoctorAdviceViewModel = viewModel()
-                LaunchedEffect(conversationRefreshNonce) {
-                    if (conversationRefreshNonce > 0L) {
-                        patientAdviceViewModel.refreshConversationSilently()
+            val patientAdviceViewModel: PatientDoctorAdviceViewModel = viewModel()
+            LaunchedEffect(conversationRefreshNonce) {
+                if (conversationRefreshNonce > 0L) {
+                    patientAdviceViewModel.refreshConversationSilently()
+                }
+            }
+            PatientDoctorAdviceScreen(
+                viewModel = patientAdviceViewModel,
+                selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
+                onNavigateBack = { navigateBack() },
+                onNotificationClick = { navigateTo(Screen.Notifications) },
+                onNavTabSelected = { index ->
+                    when (index) {
+                        3 -> navigateTo(Screen.PatientDoctorAdvice)
+                        else -> onPatientTab(index)
                     }
                 }
-                PatientDoctorAdviceScreen(
-                    viewModel = patientAdviceViewModel,
-                    selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                    onNavigateBack = {
-                        currentScreen = Screen.Home
-                    },
-                    onNotificationClick = {
-                        notificationBackScreen = Screen.PatientDoctorAdvice
-                        currentScreen = Screen.Notifications
-                    },
-                    onNavTabSelected = { index ->
-                        when (index) {
-                            0 -> currentScreen = Screen.Home
-                            1 -> currentScreen = Screen.DueDate
-                            2 -> currentScreen = Screen.AiChat
-                            3 -> currentScreen = Screen.PatientDoctorAdvice
-                            4 -> currentScreen = Screen.Profile
-                        }
-                    }
-                )
-            }
+            )
         }
         Screen.DoctorNotifications -> {
             val notificationsViewModel: NotificationsViewModel = viewModel()
             DoctorNotificationsScreen(
                 viewModel = notificationsViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.DoctorDashboard
-                },
+                onNavigateBack = { navigateBack() },
                 onNotificationClick = { item ->
                     when (item.safeType) {
-                        NotificationType.APPOINTMENT -> {
-                            currentScreen = Screen.DoctorSchedule
-                        }
+                        NotificationType.APPOINTMENT -> navigateTo(Screen.DoctorSchedule)
                         NotificationType.REPORT_REVIEW, NotificationType.REMINDER -> {
                             if (!item.patientId.isNullOrBlank()) {
                                 selectedPatientId = item.patientId
@@ -805,21 +740,12 @@ fun AppNavHost() {
                                 SelectedPatientHolder.selectedPatientName = item.patientName
                             }
                             conversationRefreshNonce = System.nanoTime()
-                            currentScreen = Screen.DoctorAdvice
+                            navigateTo(Screen.DoctorAdvice)
                         }
-                        NotificationType.WEEKLY_DISCOVERY -> {
-                            currentScreen = Screen.DoctorDashboard
-                        }
+                        NotificationType.WEEKLY_DISCOVERY -> navigateTo(Screen.DoctorDashboard)
                     }
                 },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.DoctorDashboard
-                        1 -> currentScreen = Screen.AssignedPatients
-                        2 -> currentScreen = Screen.DoctorSchedule
-                        3 -> currentScreen = Screen.DoctorAdvice
-                    }
-                }
+                onNavTabSelected = ::onDoctorTab
             )
         }
         Screen.DoctorDashboard -> {
@@ -831,39 +757,23 @@ fun AppNavHost() {
                     SelectedPatientHolder.clear()
                     selectedPatientId = null
                     selectedPatientName = null
-                    currentScreen = Screen.RoleSelect
+                    selectedScheduleDate = null
+                    navigateAsRoot(Screen.RoleSelect)
                 },
-                onProfileClick = {
-                    currentScreen = Screen.DoctorProfile
-                },
-                onViewAssignedPatientsClick = {
-                    currentScreen = Screen.AssignedPatients
-                },
-                onScheduleClick = {
-                    currentScreen = Screen.DoctorSchedule
-                },
-                onNextAppointmentClick = {
-                    currentScreen = Screen.DoctorSchedule
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.DoctorNotifications
-                },
+                onProfileClick = { navigateTo(Screen.DoctorProfile) },
+                onViewAssignedPatientsClick = { navigateTo(Screen.AssignedPatients) },
+                onScheduleClick = { navigateTo(Screen.DoctorSchedule) },
+                onNextAppointmentClick = { navigateTo(Screen.DoctorSchedule) },
+                onNotificationClick = { navigateTo(Screen.DoctorNotifications) },
                 onReviewPatientClick = { patientId, patientName ->
                     selectedPatientId = patientId
                     selectedPatientName = patientName
                     SelectedPatientHolder.selectedPatientId = patientId
                     SelectedPatientHolder.selectedPatientName = patientName
                     SelectedPatientHolder.initialTab = 1
-                    currentScreen = Screen.PatientHistory
+                    navigateTo(Screen.PatientHistory)
                 },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.DoctorDashboard
-                        1 -> currentScreen = Screen.AssignedPatients
-                        2 -> currentScreen = Screen.DoctorSchedule
-                        3 -> currentScreen = Screen.DoctorAdvice
-                    }
-                }
+                onNavTabSelected = ::onDoctorTab
             )
         }
         Screen.AssignedPatients -> {
@@ -871,27 +781,16 @@ fun AppNavHost() {
             PatientListScreen(
                 viewModel = patientListViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.DoctorDashboard
-                },
+                onNavigateBack = { navigateBack() },
                 onPatientClick = { patientId, patientName ->
                     selectedPatientId = patientId
                     selectedPatientName = patientName
                     SelectedPatientHolder.selectedPatientId = patientId
                     SelectedPatientHolder.selectedPatientName = patientName
-                    currentScreen = Screen.PatientHistory
+                    navigateTo(Screen.PatientHistory)
                 },
-                onNotificationClick = {
-                    currentScreen = Screen.DoctorNotifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.DoctorDashboard
-                        1 -> currentScreen = Screen.AssignedPatients
-                        2 -> currentScreen = Screen.DoctorSchedule
-                        3 -> currentScreen = Screen.DoctorAdvice
-                    }
-                }
+                onNotificationClick = { navigateTo(Screen.DoctorNotifications) },
+                onNavTabSelected = ::onDoctorTab
             )
         }
         Screen.PatientHistory -> {
@@ -908,23 +807,10 @@ fun AppNavHost() {
             PatientHistoryScreen(
                 viewModel = patientHistoryViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.AssignedPatients
-                },
-                onOpenHealthMonitoringClick = {
-                    currentScreen = Screen.PatientHealthMonitoring
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.DoctorNotifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.DoctorDashboard
-                        1 -> currentScreen = Screen.AssignedPatients
-                        2 -> currentScreen = Screen.DoctorSchedule
-                        3 -> currentScreen = Screen.DoctorAdvice
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onOpenHealthMonitoringClick = { navigateTo(Screen.PatientHealthMonitoring) },
+                onNotificationClick = { navigateTo(Screen.DoctorNotifications) },
+                onNavTabSelected = ::onDoctorTab
             )
         }
         Screen.PatientHealthMonitoring -> {
@@ -941,23 +827,10 @@ fun AppNavHost() {
             PatientHealthMonitoringScreen(
                 viewModel = healthMonitoringViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.PatientHistory
-                },
-                onWriteAdviceClick = {
-                    currentScreen = Screen.DoctorAdvice
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.DoctorNotifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.DoctorDashboard
-                        1 -> currentScreen = Screen.AssignedPatients
-                        2 -> currentScreen = Screen.DoctorSchedule
-                        3 -> currentScreen = Screen.DoctorAdvice
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onWriteAdviceClick = { navigateTo(Screen.DoctorAdvice) },
+                onNotificationClick = { navigateTo(Screen.DoctorNotifications) },
+                onNavTabSelected = ::onDoctorTab
             )
         }
         Screen.DoctorAdvice -> {
@@ -977,20 +850,9 @@ fun AppNavHost() {
             DoctorAdviceScreen(
                 viewModel = adviceViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.DoctorDashboard
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.DoctorNotifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.DoctorDashboard
-                        1 -> currentScreen = Screen.AssignedPatients
-                        2 -> currentScreen = Screen.DoctorSchedule
-                        3 -> currentScreen = Screen.DoctorAdvice
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNotificationClick = { navigateTo(Screen.DoctorNotifications) },
+                onNavTabSelected = ::onDoctorTab
             )
         }
         Screen.DoctorSchedule -> {
@@ -1001,51 +863,32 @@ fun AppNavHost() {
                     doctorScheduleViewModel.loadSchedule(targetDate)
                     selectedScheduleDate = null
                 } else if (conversationRefreshNonce > 0L) {
-                    doctorScheduleViewModel.onEvent(com.example.SIMATS.ui.doctorschedule.DoctorScheduleUiEvent.OnRetryClicked)
+                    doctorScheduleViewModel.onEvent(DoctorScheduleUiEvent.OnRetryClicked)
                 }
             }
             DoctorScheduleScreen(
                 viewModel = doctorScheduleViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.DoctorDashboard
-                },
-                onViewRecordClick = {
-                    currentScreen = Screen.PatientHistory
-                },
+                onNavigateBack = { navigateBack() },
+                onViewRecordClick = { navigateTo(Screen.PatientHistory) },
                 onPatientClick = { patientId, patientName ->
                     selectedPatientId = patientId
                     selectedPatientName = patientName
                     SelectedPatientHolder.selectedPatientId = patientId
                     SelectedPatientHolder.selectedPatientName = patientName
-                    currentScreen = Screen.PatientHistory
+                    navigateTo(Screen.PatientHistory)
                 },
-                onManageAvailabilityClick = {
-                    currentScreen = Screen.DoctorAvailability
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.DoctorNotifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.DoctorDashboard
-                        1 -> currentScreen = Screen.AssignedPatients
-                        2 -> currentScreen = Screen.DoctorSchedule
-                        3 -> currentScreen = Screen.DoctorAdvice
-                    }
-                }
+                onManageAvailabilityClick = { navigateTo(Screen.DoctorAvailability) },
+                onNotificationClick = { navigateTo(Screen.DoctorNotifications) },
+                onNavTabSelected = ::onDoctorTab
             )
         }
         Screen.DoctorAvailability -> {
             val doctorAvailabilityViewModel: DoctorAvailabilityViewModel = viewModel()
             DoctorAvailabilityScreen(
                 viewModel = doctorAvailabilityViewModel,
-                onNavigateBack = {
-                    currentScreen = Screen.DoctorSchedule
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.DoctorNotifications
-                }
+                onNavigateBack = { navigateBack() },
+                onNotificationClick = { navigateTo(Screen.DoctorNotifications) }
             )
         }
         Screen.DoctorProfile -> {
@@ -1053,22 +896,15 @@ fun AppNavHost() {
             DoctorProfileScreen(
                 viewModel = doctorProfileViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.DoctorDashboard
-                },
+                onNavigateBack = { navigateBack() },
                 onLogoutSuccess = {
                     SelectedPatientHolder.clear()
                     selectedPatientId = null
-                    currentScreen = Screen.RoleSelect
+                    selectedPatientName = null
+                    selectedScheduleDate = null
+                    navigateAsRoot(Screen.RoleSelect)
                 },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.DoctorDashboard
-                        1 -> currentScreen = Screen.AssignedPatients
-                        2 -> currentScreen = Screen.DoctorSchedule
-                        3 -> currentScreen = Screen.DoctorAdvice
-                    }
-                }
+                onNavTabSelected = ::onDoctorTab
             )
         }
         Screen.AdminDashboard -> {
@@ -1079,29 +915,12 @@ fun AppNavHost() {
             AdminDashboardScreen(
                 viewModel = adminViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onManageDoctorsClick = {
-                    currentScreen = Screen.ManageDoctors
-                },
-                onManagePatientsClick = {
-                    currentScreen = Screen.ManagePatients
-                },
-                onAddDoctorClick = {
-                    currentScreen = Screen.AddDoctor
-                },
-                onProfileClick = {
-                    currentScreen = Screen.AdminProfile
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.AdminNotifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.AdminDashboard
-                        1 -> currentScreen = Screen.ManageDoctors
-                        2 -> currentScreen = Screen.ManagePatients
-                        3 -> currentScreen = Screen.AdminSettings
-                    }
-                }
+                onManageDoctorsClick = { navigateTo(Screen.ManageDoctors) },
+                onManagePatientsClick = { navigateTo(Screen.ManagePatients) },
+                onAddDoctorClick = { navigateTo(Screen.AddDoctor) },
+                onProfileClick = { navigateTo(Screen.AdminProfile) },
+                onNotificationClick = { navigateTo(Screen.AdminNotifications) },
+                onNavTabSelected = ::onAdminTab
             )
         }
         Screen.AddDoctor -> {
@@ -1109,23 +928,16 @@ fun AppNavHost() {
             AddDoctorScreen(
                 viewModel = addDoctorViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.ManageDoctors
-                },
+                onNavigateBack = { navigateBack() },
                 onDoctorCreated = {
-                    currentScreen = Screen.ManageDoctors
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.AdminNotifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.AdminDashboard
-                        1 -> currentScreen = Screen.ManageDoctors
-                        2 -> currentScreen = Screen.ManagePatients
-                        3 -> currentScreen = Screen.AdminSettings
+                    if (backStack.lastOrNull() == Screen.ManageDoctors) {
+                        navigateBack()
+                    } else {
+                        navigateTo(Screen.ManageDoctors)
                     }
-                }
+                },
+                onNotificationClick = { navigateTo(Screen.AdminNotifications) },
+                onNavTabSelected = ::onAdminTab
             )
         }
         Screen.ManageDoctors -> {
@@ -1133,23 +945,10 @@ fun AppNavHost() {
             ManageDoctorsScreen(
                 viewModel = manageDoctorsViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.AdminDashboard
-                },
-                onAddDoctorClick = {
-                    currentScreen = Screen.AddDoctor
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.AdminNotifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.AdminDashboard
-                        1 -> currentScreen = Screen.ManageDoctors
-                        2 -> currentScreen = Screen.ManagePatients
-                        3 -> currentScreen = Screen.AdminSettings
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onAddDoctorClick = { navigateTo(Screen.AddDoctor) },
+                onNotificationClick = { navigateTo(Screen.AdminNotifications) },
+                onNavTabSelected = ::onAdminTab
             )
         }
         Screen.ManagePatients -> {
@@ -1157,20 +956,9 @@ fun AppNavHost() {
             ManagePatientsScreen(
                 viewModel = managePatientsViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.AdminDashboard
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.AdminNotifications
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.AdminDashboard
-                        1 -> currentScreen = Screen.ManageDoctors
-                        2 -> currentScreen = Screen.ManagePatients
-                        3 -> currentScreen = Screen.AdminSettings
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNotificationClick = { navigateTo(Screen.AdminNotifications) },
+                onNavTabSelected = ::onAdminTab
             )
         }
         Screen.AdminSettings -> {
@@ -1178,26 +966,17 @@ fun AppNavHost() {
             AdminSettingsScreen(
                 viewModel = adminSettingsViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.AdminDashboard
-                },
-                onProfileClick = {
-                    currentScreen = Screen.AdminProfile
-                },
-                onNotificationClick = {
-                    currentScreen = Screen.AdminNotifications
-                },
+                onNavigateBack = { navigateBack() },
+                onProfileClick = { navigateTo(Screen.AdminProfile) },
+                onNotificationClick = { navigateTo(Screen.AdminNotifications) },
                 onLogoutSuccess = {
-                    currentScreen = Screen.RoleSelect
+                    SelectedPatientHolder.clear()
+                    selectedPatientId = null
+                    selectedPatientName = null
+                    selectedScheduleDate = null
+                    navigateAsRoot(Screen.RoleSelect)
                 },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.AdminDashboard
-                        1 -> currentScreen = Screen.ManageDoctors
-                        2 -> currentScreen = Screen.ManagePatients
-                        3 -> currentScreen = Screen.AdminSettings
-                    }
-                }
+                onNavTabSelected = ::onAdminTab
             )
         }
         Screen.AdminProfile -> {
@@ -1205,20 +984,15 @@ fun AppNavHost() {
             AdminProfileScreen(
                 viewModel = adminProfileViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
-                onNavigateBack = {
-                    currentScreen = Screen.AdminDashboard
-                },
+                onNavigateBack = { navigateBack() },
                 onLogoutSuccess = {
-                    currentScreen = Screen.RoleSelect
+                    SelectedPatientHolder.clear()
+                    selectedPatientId = null
+                    selectedPatientName = null
+                    selectedScheduleDate = null
+                    navigateAsRoot(Screen.RoleSelect)
                 },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.AdminDashboard
-                        1 -> currentScreen = Screen.ManageDoctors
-                        2 -> currentScreen = Screen.ManagePatients
-                        3 -> currentScreen = Screen.AdminSettings
-                    }
-                }
+                onNavTabSelected = ::onAdminTab
             )
         }
         Screen.AdminNotifications -> {
@@ -1226,18 +1000,53 @@ fun AppNavHost() {
             AdminNotificationsScreen(
                 viewModel = notificationsViewModel,
                 selectedNavIndex = 0,
-                onNavigateBack = {
-                    currentScreen = Screen.AdminDashboard
-                },
-                onNavTabSelected = { index ->
-                    when (index) {
-                        0 -> currentScreen = Screen.AdminDashboard
-                        1 -> currentScreen = Screen.ManageDoctors
-                        2 -> currentScreen = Screen.ManagePatients
-                        3 -> currentScreen = Screen.AdminSettings
-                    }
-                }
+                onNavigateBack = { navigateBack() },
+                onNavTabSelected = ::onAdminTab
             )
         }
+    }
+
+    if (showExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            title = {
+                Text(
+                    text = "Exit Momora AI?",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to exit the app? You will stay signed in.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitDialog = false
+                        activity?.finish()
+                    }
+                ) {
+                    Text(
+                        text = "Exit",
+                        color = Color(0xFFB71C1C),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showExitDialog = false }
+                ) {
+                    Text(
+                        text = "Cancel",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        )
     }
 }
