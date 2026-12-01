@@ -49,6 +49,12 @@
             </intent-filter>
         </service>
 
+        <!-- Background Message Sync Job Service -->
+        <service
+            android:name=".data.service.MessageSyncJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Medication Reminder Alarm Receiver -->
         <receiver
             android:name=".data.receiver.MedicationReminderReceiver"
