@@ -1,5 +1,7 @@
 package com.example.SIMATS.data.model
 
+import com.google.gson.annotations.SerializedName
+
 data class DoctorDashboardData(
     val doctorName: String = "",
     val clinicName: String = "",
@@ -15,6 +17,8 @@ data class DoctorDashboardData(
 
 data class DoctorReviewItem(
     val id: String = "",
+    @SerializedName(value = "patientId", alternate = ["patient_id"])
+    val patientId: String = "",
     val patientName: String = "",
     val gestationalAge: String = "",
     val reportType: String = ""

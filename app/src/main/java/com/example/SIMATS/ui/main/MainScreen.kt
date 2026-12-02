@@ -746,7 +746,7 @@ fun MainScreenContent(
 
                 // Grouped Review Items
                 val groupedReviews = (data?.reviewItems.orEmpty())
-                    .groupBy { it.patientName }
+                    .groupBy { it.patientId.ifBlank { it.patientName } }
                     .entries
                     .toList()
 
@@ -847,10 +847,10 @@ fun MainScreenContent(
                         Column {
                             val displayedGroups = groupedReviews.take(3)
                             displayedGroups.forEachIndexed { index, entry ->
-                                val patientName = entry.key
                                 val items = entry.value
                                 val firstItem = items.first()
-                                val patientId = firstItem.id
+                                val patientName = firstItem.patientName
+                                val patientId = firstItem.patientId.ifBlank { firstItem.id }
                                 val gestationalAge = firstItem.gestationalAge
                                 val count = items.size
                                 val countText = if (count == 1) "1 report to review" else "$count reports to review"
