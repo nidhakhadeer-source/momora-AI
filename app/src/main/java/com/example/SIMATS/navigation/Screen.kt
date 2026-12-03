@@ -37,5 +37,8 @@ sealed class Screen(val route: String) {
     data object AdminSettings : Screen("admin_settings")
     data object AdminProfile : Screen("admin_profile")
     data object AdminNotifications : Screen("admin_notifications")
+    data object PharmacyVerification : Screen("pharmacy_verification")
+    data object DoctorEPrescription : Screen("doctor_eprescription")
+    data object PatientEPrescriptions : Screen("patient_eprescriptions")
     data object NavMenu : Screen("nav_menu")
 }

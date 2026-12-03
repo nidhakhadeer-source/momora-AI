@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import com.example.SIMATS.ui.eprescription.PrescriptionDocIcon
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -62,6 +63,7 @@ import com.example.SIMATS.data.model.NotificationItem
 import com.example.SIMATS.data.remote.RetrofitClient
 import com.example.SIMATS.data.repository.NotificationStateManager
 import com.example.SIMATS.ui.components.formatErrorMessage
+import com.example.SIMATS.ui.theme.MomoraPurpleDark
 import com.example.SIMATS.ui.theme.MomoraPurplePrimary
 import com.example.SIMATS.ui.theme.ThemeManager
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +84,7 @@ fun AdminDashboardScreen(
     onManageDoctorsClick: () -> Unit = {},
     onManagePatientsClick: () -> Unit = {},
     onAddDoctorClick: () -> Unit = {},
+    onPharmacyVerificationClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
     onNavTabSelected: (Int) -> Unit = {}
@@ -104,6 +107,7 @@ fun AdminDashboardScreen(
             viewModel.onEvent(AdminDashboardUiEvent.OnAddDoctorClicked)
             onAddDoctorClick()
         },
+        onPharmacyVerificationClick = onPharmacyVerificationClick,
         onProfileClick = onProfileClick,
         onRetryClick = { viewModel.onEvent(AdminDashboardUiEvent.OnRetryClicked) },
         onNotificationClick = {
@@ -137,6 +141,7 @@ fun AdminDashboardScreenContent(
     onManageDoctorsClick: () -> Unit = {},
     onManagePatientsClick: () -> Unit = {},
     onAddDoctorClick: () -> Unit = {},
+    onPharmacyVerificationClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     onRetryClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
@@ -634,6 +639,87 @@ fun AdminDashboardScreenContent(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Pharmacy E-Prescription Verification Entry Card (Prototype-only)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                        .clickable { safeNavigate(onPharmacyVerificationClick) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFFCE4EC)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                PrescriptionDocIcon(
+                                    color = MomoraPurpleDark,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Pharmacy Verification",
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color(0xFFFFF3E0))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Prototype-Only",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFB45309)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Verify code & dispense e-prescriptions",
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Text(
+                            text = "›",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

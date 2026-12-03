@@ -22,7 +22,12 @@ import com.example.SIMATS.data.model.DoctorDashboardData
 import com.example.SIMATS.data.model.DoctorPatientSummaryData
 import com.example.SIMATS.data.model.DoctorProfileData
 import com.example.SIMATS.data.model.DoctorScheduleData
+import com.example.SIMATS.data.model.DispensePrescriptionResponse
+import com.example.SIMATS.data.model.IssuePrescriptionRequest
+import com.example.SIMATS.data.model.IssuePrescriptionResponse
+import com.example.SIMATS.data.model.PatientPrescriptionItem
 import com.example.SIMATS.data.model.SaveAvailabilityRequest
+import com.example.SIMATS.data.model.VerifyPrescriptionResponse
 import com.example.SIMATS.data.model.HealthMonitoringData
 import com.example.SIMATS.data.model.MedicalReportItem
 import com.example.SIMATS.data.model.MedicationReminderData
@@ -606,4 +611,29 @@ interface ApiService {
 
     @GET("admin/audit.php")
     suspend fun getAdminAuditTrail(): DataResponse<List<AdminAuditEvent>>
+
+    // -------------------------------------------------------------------------
+    // E-Prescription Workflow
+    // -------------------------------------------------------------------------
+    @POST("eprescription/issue.php")
+    suspend fun issuePrescription(
+        @Body request: IssuePrescriptionRequest
+    ): IssuePrescriptionResponse
+
+    @GET("eprescription/patient_prescriptions.php")
+    suspend fun getPatientPrescriptions(): DataResponse<List<PatientPrescriptionItem>>
+
+    @FormUrlEncoded
+    @POST("eprescription/verify.php")
+    suspend fun verifyPrescription(
+        @Field("verification_code") verificationCode: String
+    ): VerifyPrescriptionResponse
+
+    @FormUrlEncoded
+    @POST("eprescription/dispense.php")
+    suspend fun dispensePrescription(
+        @Field("verification_code") verificationCode: String,
+        @Field("pharmacy_name") pharmacyName: String,
+        @Field("pharmacist_name") pharmacistName: String
+    ): DispensePrescriptionResponse
 }

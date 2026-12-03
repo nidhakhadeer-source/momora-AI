@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import com.example.SIMATS.ui.eprescription.PrescriptionDocIcon
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -90,6 +91,7 @@ fun HomeScreen(
     onAppointmentClick: () -> Unit = {},
     onDoctorAdviceClick: () -> Unit = {},
     onMedicalReportsClick: () -> Unit = {},
+    onEPrescriptionsClick: () -> Unit = {},
     selectedNavIndex: Int = 0,
     onNavTabSelected: (Int) -> Unit = {}
 ) {
@@ -104,6 +106,7 @@ fun HomeScreen(
             onDoctorAdviceClick()
         },
         onMedicalReportsClick = onMedicalReportsClick,
+        onEPrescriptionsClick = onEPrescriptionsClick,
         onNavTabSelected = { index ->
             viewModel.onEvent(HomeUiEvent.OnNavTabSelected(index))
             onNavTabSelected(index)
@@ -205,6 +208,7 @@ fun HomeScreenContent(
     onAppointmentClick: () -> Unit = {},
     onDoctorAdviceClick: () -> Unit = {},
     onMedicalReportsClick: () -> Unit = {},
+    onEPrescriptionsClick: () -> Unit = {},
     selectedNavIndex: Int = 0,
     onRetryClick: () -> Unit = {}
 ) {
@@ -842,6 +846,73 @@ fun HomeScreenContent(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "Upload, view and manage ultrasound and lab reports",
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Text(
+                            text = "›",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // E-Prescriptions Card (Shortcut to PatientEPrescriptionsScreen)
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onEPrescriptionsClick() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                PrescriptionDocIcon(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "E-Prescriptions",
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "View your doctor-issued prescriptions and dispensing status",
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

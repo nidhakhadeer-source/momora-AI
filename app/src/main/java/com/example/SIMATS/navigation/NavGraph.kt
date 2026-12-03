@@ -52,6 +52,12 @@ import com.example.SIMATS.ui.doctorschedule.DoctorScheduleUiEvent
 import com.example.SIMATS.ui.doctorschedule.DoctorScheduleViewModel
 import com.example.SIMATS.ui.duedate.DueDateScreen
 import com.example.SIMATS.ui.duedate.DueDateViewModel
+import com.example.SIMATS.ui.eprescription.DoctorEPrescriptionScreen
+import com.example.SIMATS.ui.eprescription.DoctorEPrescriptionViewModel
+import com.example.SIMATS.ui.eprescription.PatientEPrescriptionsScreen
+import com.example.SIMATS.ui.eprescription.PatientEPrescriptionsViewModel
+import com.example.SIMATS.ui.eprescription.PharmacyVerificationScreen
+import com.example.SIMATS.ui.eprescription.PharmacyVerificationViewModel
 import com.example.SIMATS.ui.healthreport.HealthReportScreen
 import com.example.SIMATS.ui.healthreport.HealthReportViewModel
 import com.example.SIMATS.ui.home.HomeScreen
@@ -114,6 +120,8 @@ private val PatientScreens: Set<Screen> = setOf(
     Screen.MedicalReports,
     Screen.Notifications,
     Screen.PatientDoctorAdvice
+    Screen.PatientDoctorAdvice,
+    Screen.PatientEPrescriptions
 )
 
 private val DoctorScreens: Set<Screen> = setOf(
@@ -126,6 +134,8 @@ private val DoctorScreens: Set<Screen> = setOf(
     Screen.DoctorAvailability,
     Screen.DoctorProfile,
     Screen.DoctorNotifications
+    Screen.DoctorNotifications,
+    Screen.DoctorEPrescription
 )
 
 private val AdminScreens: Set<Screen> = setOf(
@@ -136,6 +146,8 @@ private val AdminScreens: Set<Screen> = setOf(
     Screen.AdminSettings,
     Screen.AdminProfile,
     Screen.AdminNotifications
+    Screen.AdminNotifications,
+    Screen.PharmacyVerification
 )
 
 private val AuthScreens: Set<Screen> = setOf(
@@ -160,6 +172,7 @@ private fun isRootDashboard(screen: Screen): Boolean =
 fun getSelectedNavIndexForScreen(screen: Screen): Int = when (screen) {
     // Doctor
     Screen.DoctorDashboard, Screen.DoctorProfile, Screen.DoctorNotifications -> 0
+    Screen.DoctorDashboard, Screen.DoctorProfile, Screen.DoctorNotifications, Screen.DoctorEPrescription -> 0
     Screen.AssignedPatients, Screen.PatientHistory, Screen.PatientHealthMonitoring -> 1
     Screen.DoctorSchedule, Screen.DoctorAvailability -> 2
     Screen.DoctorAdvice -> 3
@@ -169,10 +182,12 @@ fun getSelectedNavIndexForScreen(screen: Screen): Int = when (screen) {
     Screen.DueDate, Screen.Symptom, Screen.HealthReport, Screen.WeightTracker, Screen.BloodPressure, Screen.BabyDevelopment -> 1
     Screen.AiChat -> 2
     Screen.AppointmentsCalendar, Screen.Nutrition, Screen.Medication, Screen.MedicalReports, Screen.Notifications, Screen.PatientDoctorAdvice -> 3
+    Screen.AppointmentsCalendar, Screen.Nutrition, Screen.Medication, Screen.MedicalReports, Screen.Notifications, Screen.PatientDoctorAdvice, Screen.PatientEPrescriptions -> 3
     Screen.Profile -> 4
 
     // Admin
     Screen.AdminDashboard, Screen.AdminNotifications -> 0
+    Screen.AdminDashboard, Screen.AdminNotifications, Screen.PharmacyVerification -> 0
     Screen.ManageDoctors, Screen.AddDoctor -> 1
     Screen.ManagePatients -> 2
     Screen.AdminSettings, Screen.AdminProfile -> 3
@@ -540,6 +555,7 @@ fun AppNavHost() {
                 onAppointmentClick = { navigateTo(Screen.AppointmentsCalendar) },
                 onDoctorAdviceClick = { navigateTo(Screen.PatientDoctorAdvice) },
                 onMedicalReportsClick = { navigateTo(Screen.MedicalReports) },
+                onEPrescriptionsClick = { navigateTo(Screen.PatientEPrescriptions) },
                 onNavTabSelected = ::onPatientTab
             )
         }
@@ -678,6 +694,13 @@ fun AppNavHost() {
                 onNavTabSelected = ::onPatientTab
             )
         }
+        Screen.PatientEPrescriptions -> {
+            val ePrescriptionsViewModel: PatientEPrescriptionsViewModel = viewModel()
+            PatientEPrescriptionsScreen(
+                viewModel = ePrescriptionsViewModel,
+                onNavigateBack = { navigateBack() }
+            )
+        }
         Screen.Notifications -> {
             val notificationsViewModel: NotificationsViewModel = viewModel()
             NotificationsScreen(
@@ -764,6 +787,7 @@ fun AppNavHost() {
                 onViewAssignedPatientsClick = { navigateTo(Screen.AssignedPatients) },
                 onScheduleClick = { navigateTo(Screen.DoctorSchedule) },
                 onNextAppointmentClick = { navigateTo(Screen.DoctorSchedule) },
+                onEPrescriptionClick = { navigateTo(Screen.DoctorEPrescription) },
                 onNotificationClick = { navigateTo(Screen.DoctorNotifications) },
                 onReviewPatientClick = { patientId, patientName ->
                     selectedPatientId = patientId
@@ -907,6 +931,13 @@ fun AppNavHost() {
                 onNavTabSelected = ::onDoctorTab
             )
         }
+        Screen.DoctorEPrescription -> {
+            val doctorEPrescriptionViewModel: DoctorEPrescriptionViewModel = viewModel()
+            DoctorEPrescriptionScreen(
+                viewModel = doctorEPrescriptionViewModel,
+                onNavigateBack = { navigateBack() }
+            )
+        }
         Screen.AdminDashboard -> {
             val adminViewModel: AdminDashboardViewModel = viewModel()
             LaunchedEffect(currentScreen) {
@@ -918,6 +949,7 @@ fun AppNavHost() {
                 onManageDoctorsClick = { navigateTo(Screen.ManageDoctors) },
                 onManagePatientsClick = { navigateTo(Screen.ManagePatients) },
                 onAddDoctorClick = { navigateTo(Screen.AddDoctor) },
+                onPharmacyVerificationClick = { navigateTo(Screen.PharmacyVerification) },
                 onProfileClick = { navigateTo(Screen.AdminProfile) },
                 onNotificationClick = { navigateTo(Screen.AdminNotifications) },
                 onNavTabSelected = ::onAdminTab
@@ -1002,6 +1034,13 @@ fun AppNavHost() {
                 selectedNavIndex = 0,
                 onNavigateBack = { navigateBack() },
                 onNavTabSelected = ::onAdminTab
+            )
+        }
+        Screen.PharmacyVerification -> {
+            val pharmacyVerificationViewModel: PharmacyVerificationViewModel = viewModel()
+            PharmacyVerificationScreen(
+                viewModel = pharmacyVerificationViewModel,
+                onNavigateBack = { navigateBack() }
             )
         }
     }

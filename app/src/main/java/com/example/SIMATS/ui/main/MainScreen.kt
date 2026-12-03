@@ -63,6 +63,7 @@ import com.example.SIMATS.navigation.SelectedPatientHolder
 import com.example.SIMATS.ui.components.formatDoctorTime
 import com.example.SIMATS.ui.components.formatErrorMessage
 import com.example.SIMATS.ui.components.sanitizeDoctorText
+import com.example.SIMATS.ui.eprescription.PrescriptionDocIcon
 import com.example.SIMATS.ui.theme.MomoraBodyMuted
 import com.example.SIMATS.ui.theme.MomoraFooterText
 import com.example.SIMATS.ui.theme.MomoraIconBtnBg
@@ -90,6 +91,7 @@ fun MainScreen(
     onViewAssignedPatientsClick: () -> Unit = {},
     onScheduleClick: () -> Unit = {},
     onNextAppointmentClick: () -> Unit = {},
+    onEPrescriptionClick: () -> Unit = {},
     onReviewPatientClick: (String, String) -> Unit = { _, _ -> },
     onProfileClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
@@ -132,6 +134,7 @@ fun MainScreen(
             viewModel.onEvent(MainUiEvent.OnNextAppointmentClicked)
             onNextAppointmentClick()
         },
+        onEPrescriptionClick = onEPrescriptionClick,
         onRetryClick = { viewModel.onEvent(MainUiEvent.OnRetryClicked) },
         onProfileClick = onProfileClick,
         onLogoutClick = { viewModel.onEvent(MainUiEvent.OnLogoutClicked) },
@@ -184,6 +187,7 @@ fun MainScreenContent(
     onViewAssignedPatientsClick: () -> Unit = {},
     onScheduleClick: () -> Unit = {},
     onNextAppointmentClick: () -> Unit = {},
+    onEPrescriptionClick: () -> Unit = {},
     onRetryClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     onLogoutClick: () -> Unit = {},
@@ -875,6 +879,85 @@ fun MainScreenContent(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // "E-Prescription" Quick Action Card
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(elevation = 2.dp, shape = RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (isDark) Color(0xFF281F31) else Color(0xFFFDF3F7))
+                        .border(
+                            1.dp,
+                            if (isDark) Color(0xFF473654) else Color(0xFFF3DCE7),
+                            RoundedCornerShape(20.dp)
+                        )
+                        .clickable { onEPrescriptionClick() }
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isDark) Color(0xFF3E294D) else Color(0xFFFCE4EC)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                PrescriptionDocIcon(
+                                    color = if (isDark) Color(0xFFE0BBE4) else MomoraPurpleDark,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Issue E-Prescription",
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Select patient, add medicines & generate code",
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MomoraPurpleDark)
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Create ›",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
                         }
                     }
                 }
