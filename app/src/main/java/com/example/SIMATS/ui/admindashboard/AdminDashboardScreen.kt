@@ -645,7 +645,7 @@ fun AdminDashboardScreenContent(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Pharmacy E-Prescription Verification Entry Card (Prototype-only)
+                // Pharmacy E-Prescription Verification Entry Card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -664,15 +664,16 @@ fun AdminDashboardScreenContent(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val isDark = ThemeManager.isDarkTheme()
                             Box(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFFCE4EC)),
+                                    .background(if (isDark) Color(0xFF35202D) else Color(0xFFFCE4EC)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 PrescriptionDocIcon(
-                                    color = MomoraPurpleDark,
+                                    color = if (isDark) Color(0xFFE5A8C2) else MomoraPurpleDark,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -680,30 +681,12 @@ fun AdminDashboardScreenContent(
                             Spacer(modifier = Modifier.width(12.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Pharmacy Verification",
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(Color(0xFFFFF3E0))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = "Prototype-Only",
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFB45309)
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = "Pharmacy Verification",
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "Verify code & dispense e-prescriptions",

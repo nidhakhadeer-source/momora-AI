@@ -119,7 +119,6 @@ private val PatientScreens: Set<Screen> = setOf(
     Screen.AppointmentsCalendar,
     Screen.MedicalReports,
     Screen.Notifications,
-    Screen.PatientDoctorAdvice
     Screen.PatientDoctorAdvice,
     Screen.PatientEPrescriptions
 )
@@ -133,7 +132,6 @@ private val DoctorScreens: Set<Screen> = setOf(
     Screen.DoctorSchedule,
     Screen.DoctorAvailability,
     Screen.DoctorProfile,
-    Screen.DoctorNotifications
     Screen.DoctorNotifications,
     Screen.DoctorEPrescription
 )
@@ -145,7 +143,6 @@ private val AdminScreens: Set<Screen> = setOf(
     Screen.ManagePatients,
     Screen.AdminSettings,
     Screen.AdminProfile,
-    Screen.AdminNotifications
     Screen.AdminNotifications,
     Screen.PharmacyVerification
 )
