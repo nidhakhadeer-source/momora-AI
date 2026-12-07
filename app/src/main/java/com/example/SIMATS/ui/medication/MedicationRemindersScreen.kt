@@ -41,6 +41,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,6 +58,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -89,6 +93,19 @@ fun MedicationRemindersScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+
+    DisposableEffect(context) {
+        val lifecycleOwner = context as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onEvent(MedicationRemindersUiEvent.OnRefreshPermissionState)
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycleOwner?.lifecycle?.removeObserver(observer)
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -172,6 +189,16 @@ fun MedicationRemindersScreen(
                 context.startActivity(intent)
             }
         },
+        onOpenExactAlarmSettings = {
+            try {
+                context.startActivity(MedicationNotificationScheduler.createExactAlarmSettingsIntent(context))
+            } catch (_: Exception) {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
+                }
+                context.startActivity(intent)
+            }
+        },
         onRetryClick = { viewModel.onEvent(MedicationRemindersUiEvent.OnRetryClicked) },
         onClearUserMessage = { viewModel.onEvent(MedicationRemindersUiEvent.OnClearUserMessage) },
         onBackClick = {
@@ -227,6 +254,7 @@ fun MedicationRemindersScreenContent(
     onDismissNotificationDialog: () -> Unit = {},
     onDismissPermissionRationale: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
+    onOpenExactAlarmSettings: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onRetryClick: () -> Unit = {},
     onClearUserMessage: () -> Unit = {},
@@ -402,6 +430,58 @@ fun MedicationRemindersScreenContent(
                                 modifier = Modifier
                                     .clickable { onClearUserMessage() }
                                     .padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Exact Alarm Permission Notice Banner (Android 12+)
+                val hasActiveMeds = data?.medications?.any { it.isActive } == true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    uiState.isNotificationsEnabled &&
+                    !uiState.isExactAlarmPermissionGranted &&
+                    hasActiveMeds
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFFFF4E5))
+                            .border(1.dp, Color(0xFFFFD8A8), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Exact alarm access needed",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MomoraPurpleDark
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Allow Alarms & reminders so medication alerts trigger on time even when idle.",
+                                fontSize = 11.sp,
+                                color = MomoraBodyMuted,
+                                lineHeight = 15.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MomoraPurplePrimary)
+                                .clickable { onOpenExactAlarmSettings() }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Allow",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
                         }
                     }
@@ -751,9 +831,11 @@ fun MedicationRemindersScreenContent(
     if (uiState.showNotificationToggleDialog) {
         NotificationSettingsDialog(
             isEnabled = uiState.isNotificationsEnabled,
+            isExactAlarmGranted = uiState.isExactAlarmPermissionGranted,
             onToggle = onToggleNotifications,
             onSendTest = onSendTestNotification,
             onOpenSettings = onOpenAppSettings,
+            onOpenExactAlarmSettings = onOpenExactAlarmSettings,
             onDismiss = onDismissNotificationDialog
         )
     }
@@ -1487,9 +1569,11 @@ private fun DiscontinueMedicationDialog(
 @Composable
 private fun NotificationSettingsDialog(
     isEnabled: Boolean,
+    isExactAlarmGranted: Boolean,
     onToggle: (Boolean) -> Unit,
     onSendTest: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -1545,17 +1629,34 @@ private fun NotificationSettingsDialog(
                 ) {
                     Column {
                         Text(
-                            text = "Channel: Prescribed Medication Reminders",
+                            text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isExactAlarmGranted) {
+                                "Exact Timing: Permission Needed"
+                            } else {
+                                "Exact Timing: Active (AlarmManager)"
+                            },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MomoraPurplePrimary
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Uses high-priority local device alarms with zero external server dependencies.",
+                            text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isExactAlarmGranted) {
+                                "Alarms & reminders access is currently off, which lets Android delay reminders when idle."
+                            } else {
+                                "Uses exact local device alarms with zero external server dependencies."
+                            },
                             fontSize = 10.5.sp,
                             color = MomoraBodyMuted
                         )
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isExactAlarmGranted) {
+                    OutlinedButton(
+                        onClick = onOpenExactAlarmSettings,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Allow Exact Alarms", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MomoraPurplePrimary)
                     }
                 }
 

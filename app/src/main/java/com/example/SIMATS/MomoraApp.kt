@@ -13,6 +13,9 @@ class MomoraApp : Application() {
         SessionManager.init(this)
         LocalNotificationHelper.init(this)
         MedicationNotificationScheduler.init(this)
+        if (SessionManager.isLoggedIn() && SessionManager.getReminderMedication()) {
+            MedicationNotificationScheduler.rescheduleCached(this)
+        }
         FcmTokenManager.init(this)
         RealtimeNotificationMonitor.init(this)
     }

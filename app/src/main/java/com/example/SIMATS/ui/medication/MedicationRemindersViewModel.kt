@@ -21,7 +21,8 @@ class MedicationRemindersViewModel(
 
     private val _uiState = MutableStateFlow(
         MedicationRemindersUiState(
-            isNotificationsEnabled = SessionManager.getReminderMedication()
+            isNotificationsEnabled = SessionManager.getReminderMedication(),
+            isExactAlarmPermissionGranted = MedicationNotificationScheduler.canScheduleExactAlarms()
         )
     )
     val uiState: StateFlow<MedicationRemindersUiState> = _uiState.asStateFlow()
@@ -93,7 +94,8 @@ class MedicationRemindersViewModel(
             is MedicationRemindersUiEvent.OnNotificationClicked -> {
                 _uiState.value = _uiState.value.copy(
                     showNotificationToggleDialog = true,
-                    isNotificationsEnabled = SessionManager.getReminderMedication()
+                    isNotificationsEnabled = SessionManager.getReminderMedication(),
+                    isExactAlarmPermissionGranted = MedicationNotificationScheduler.canScheduleExactAlarms()
                 )
             }
             is MedicationRemindersUiEvent.OnDismissNotificationDialog -> {
@@ -106,10 +108,16 @@ class MedicationRemindersViewModel(
                 _uiState.value = _uiState.value.copy(showPermissionRationaleDialog = false)
             }
             is MedicationRemindersUiEvent.OnPermissionGranted -> {
+                val exactAllowed = MedicationNotificationScheduler.canScheduleExactAlarms()
                 _uiState.value = _uiState.value.copy(
                     showPermissionRationaleDialog = false,
                     isNotificationsEnabled = true,
-                    userActionMessage = "Medication reminders scheduled"
+                    isExactAlarmPermissionGranted = exactAllowed,
+                    userActionMessage = if (exactAllowed) {
+                        "Medication reminders scheduled"
+                    } else {
+                        "Notifications enabled — allow exact alarms for on-time alerts"
+                    }
                 )
                 SessionManager.setReminderMedication(true)
                 _uiState.value.data?.let {
@@ -121,6 +129,23 @@ class MedicationRemindersViewModel(
                     showPermissionRationaleDialog = true,
                     userActionMessage = "Notification permission required for medication reminders"
                 )
+            }
+            is MedicationRemindersUiEvent.OnRefreshPermissionState -> {
+                val exactAllowed = MedicationNotificationScheduler.canScheduleExactAlarms()
+                val enabled = SessionManager.getReminderMedication()
+                val wasExactAllowed = _uiState.value.isExactAlarmPermissionGranted
+                _uiState.value = _uiState.value.copy(
+                    isExactAlarmPermissionGranted = exactAllowed,
+                    isNotificationsEnabled = enabled
+                )
+                if (enabled && (!wasExactAllowed && exactAllowed)) {
+                    val meds = _uiState.value.data?.medications
+                    if (!meds.isNullOrEmpty()) {
+                        MedicationNotificationScheduler.rescheduleAll(null, meds)
+                    } else {
+                        MedicationNotificationScheduler.rescheduleCached()
+                    }
+                }
             }
             is MedicationRemindersUiEvent.OnRetryClicked -> {
                 loadData()
@@ -141,7 +166,8 @@ class MedicationRemindersViewModel(
                         _uiState.value = _uiState.value.copy(
                             data = data,
                             isLoading = false,
-                            errorMessage = null
+                            errorMessage = null,
+                            isExactAlarmPermissionGranted = MedicationNotificationScheduler.canScheduleExactAlarms()
                         )
                         // Reschedule active notifications
                         MedicationNotificationScheduler.rescheduleAll(null, data.medications)
@@ -295,6 +321,7 @@ class MedicationRemindersViewModel(
         SessionManager.setReminderMedication(enabled)
         _uiState.value = _uiState.value.copy(
             isNotificationsEnabled = enabled,
+            isExactAlarmPermissionGranted = MedicationNotificationScheduler.canScheduleExactAlarms(),
             showNotificationToggleDialog = false,
             userActionMessage = if (enabled) "Medication reminder notifications enabled" else "Medication notifications disabled"
         )

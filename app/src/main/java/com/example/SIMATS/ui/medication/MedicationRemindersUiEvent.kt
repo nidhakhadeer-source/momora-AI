@@ -30,6 +30,7 @@ sealed interface MedicationRemindersUiEvent {
     data object OnDismissPermissionRationale : MedicationRemindersUiEvent
     data object OnPermissionDenied : MedicationRemindersUiEvent
     data object OnPermissionGranted : MedicationRemindersUiEvent
+    data object OnRefreshPermissionState : MedicationRemindersUiEvent
     data object OnRetryClicked : MedicationRemindersUiEvent
     data object OnBackClicked : MedicationRemindersUiEvent
     data object OnClearUserMessage : MedicationRemindersUiEvent

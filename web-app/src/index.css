@@ -1,0 +1,170 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-momora-purple: #6e4f76;
+  --color-momora-purple-dark: #5a3d63;
+  --color-momora-purple-light: #d4b3dc;
+  --color-momora-purple-text: #2d2335;
+  --color-momora-subtitle: #4a3e4e;
+  --color-momora-muted: #7d7584;
+  --color-momora-pink-bg: #faf0f3;
+  --color-momora-rose: #c04b76;
+  --color-momora-rose-dark: #9e385d;
+  --color-momora-lavender-bg: #f1e7f5;
+  --color-momora-surface-subtle: #f7f4f9;
+  --color-momora-border: #eadbee;
+  --color-momora-border-subtle: #f0ebf2;
+  --color-momora-mint-bg: #e2f4eb;
+  --color-momora-mint-text: #3d7b59;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+:root {
+  --bg-canvas: #faf8fc;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #f7f4f9;
+  --text-primary: #2d2335;
+  --text-secondary: #4a3e4e;
+  --text-muted: #7d7584;
+  --border-default: #eadbee;
+  --border-subtle: #f0ebf2;
+  --brand-primary: #6e4f76;
+  --brand-hover: #5a3d63;
+  --brand-soft: #f1e7f5;
+  color-scheme: light;
+}
+
+html.dark {
+  --bg-canvas: #141218;
+  --bg-surface: #1f1a24;
+  --bg-surface-subtle: #28212f;
+  --text-primary: #ede7ef;
+  --text-secondary: #c7bccd;
+  --text-muted: #a69cad;
+  --border-default: #3d3245;
+  --border-subtle: #2e2536;
+  --brand-primary: #d4b3dc;
+  --brand-hover: #e2c9e8;
+  --brand-soft: #3b2745;
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  ::selection {
+    background-color: #f1e7f5;
+    color: #2d2335;
+  }
+
+  html.dark ::selection {
+    background-color: #3b2745;
+    color: #ede7ef;
+  }
+}
+
+@keyframes momoraFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes momoraScaleIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes momoraToastIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes momoraDrawerIn {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.animate-fade-in {
+  animation: momoraFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-scale-in {
+  animation: momoraScaleIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-toast-in {
+  animation: momoraToastIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-drawer-in {
+  animation: momoraDrawerIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Refined scrollbars for desktop sidebars & chat streams */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(110, 79, 118, 0.28) transparent;
+}
+
+html.dark * {
+  scrollbar-color: rgba(212, 179, 220, 0.25) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  header,
+  aside,
+  nav,
+  button {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

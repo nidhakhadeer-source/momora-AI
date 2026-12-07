@@ -12,6 +12,7 @@ data class MedicationRemindersUiState(
     val errorMessage: String? = null,
     val userActionMessage: String? = null,
     val isNotificationsEnabled: Boolean = true,
+    val isExactAlarmPermissionGranted: Boolean = true,
     val showPermissionRationaleDialog: Boolean = false,
     val showNotificationToggleDialog: Boolean = false,
     val showAddEditDialog: Boolean = false,

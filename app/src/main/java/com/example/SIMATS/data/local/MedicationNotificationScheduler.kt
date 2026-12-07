@@ -9,7 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.SIMATS.data.model.MedicationItem
 import com.example.SIMATS.data.receiver.MedicationReminderReceiver
@@ -30,6 +33,7 @@ object MedicationNotificationScheduler {
 
     private const val PREF_MED_CACHE = "momora_medication_alarm_cache"
     private const val KEY_CACHED_MEDS = "cached_active_medications"
+    private const val TAG = "MedNotificationScheduler"
 
     @Volatile
     private var appContext: Context? = null
@@ -58,53 +62,134 @@ object MedicationNotificationScheduler {
         }
     }
 
-    fun scheduleReminder(context: Context? = null, item: MedicationItem) {
-        val ctx = context ?: appContext ?: return
-        if (!SessionManager.getReminderMedication()) return
+    fun canScheduleExactAlarms(context: Context? = null): Boolean {
+        val ctx = context ?: appContext ?: return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        return alarmManager.canScheduleExactAlarms()
+    }
 
-        val reminderTimeStr = item.reminderTime?.trim() ?: "08:00"
-        val timeParts = reminderTimeStr.split(":")
-        val hour = timeParts.getOrNull(0)?.toIntOrNull() ?: 8
-        val minute = timeParts.getOrNull(1)?.toIntOrNull() ?: 0
+    fun createExactAlarmSettingsIntent(context: Context): Intent {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val exactIntent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:${context.packageName}")
+            )
+            if (exactIntent.resolveActivity(context.packageManager) != null) {
+                return exactIntent
+            }
+        }
+        return Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+    }
 
+    private fun parseHourMinute(raw: String?): Pair<Int, Int> {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return 8 to 0
+
+        val isPm = trimmed.contains("PM", ignoreCase = true)
+        val isAm = trimmed.contains("AM", ignoreCase = true)
+        val numericPart = trimmed
+            .replace("AM", "", ignoreCase = true)
+            .replace("PM", "", ignoreCase = true)
+            .trim()
+        val parts = numericPart.split(":")
+        var hour = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 8
+        val minute = (parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0).coerceIn(0, 59)
+
+        if (isPm && hour in 1..11) {
+            hour += 12
+        } else if (isAm && hour == 12) {
+            hour = 0
+        }
+        return hour.coerceIn(0, 23) to minute
+    }
+
+    private fun computeNextTriggerMillis(hour: Int, minute: Int, forceNextDay: Boolean = false): Long {
+        val now = System.currentTimeMillis()
         val cal = Calendar.getInstance().apply {
+            timeInMillis = now
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-            if (before(Calendar.getInstance())) {
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
         }
+        // Guard against 1-minute jitter if triggered slightly early when scheduling tomorrow's slot.
+        val minThreshold = if (forceNextDay) now + 60_000L else now
+        if (cal.timeInMillis <= minThreshold) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
 
-        val intent = Intent(ctx, MedicationReminderReceiver::class.java).apply {
+    private fun scheduleAlarmAt(
+        context: Context,
+        triggerAtMillis: Long,
+        medicationId: Int,
+        name: String,
+        dosageAndTime: String,
+        doctorNote: String?,
+        reminderTimeStr: String
+    ) {
+        val intent = Intent(context, MedicationReminderReceiver::class.java).apply {
             action = ACTION_MEDICATION_REMINDER
-            putExtra(EXTRA_MEDICATION_ID, item.id)
-            putExtra(EXTRA_MEDICATION_NAME, item.name)
-            putExtra(EXTRA_DOSAGE_AND_TIME, item.dosageAndTime)
-            putExtra(EXTRA_DOCTOR_NOTE, item.doctorPrescriptionNote)
+            putExtra(EXTRA_MEDICATION_ID, medicationId)
+            putExtra(EXTRA_MEDICATION_NAME, name)
+            putExtra(EXTRA_DOSAGE_AND_TIME, dosageAndTime)
+            putExtra(EXTRA_DOCTOR_NOTE, doctorNote)
             putExtra(EXTRA_REMINDER_TIME, reminderTimeStr)
         }
 
-        val requestCode = item.id * 100
+        val requestCode = medicationId * 100
         val pendingIntent = PendingIntent.getBroadcast(
-            ctx,
+            context,
             requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager?.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pendingIntent)
+                val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || canScheduleExactAlarms(context)
+                if (exactAllowed) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                } else {
+                    Log.w(TAG, "Exact alarm permission not granted; falling back to setAndAllowWhileIdle for medId=$medicationId")
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                }
             } else {
-                alarmManager?.setExact(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pendingIntent)
+                alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
             }
-        } catch (_: SecurityException) {
-            // In case exact alarm permission isn't granted, fallback to inexact
-            alarmManager?.set(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pendingIntent)
+        } catch (se: SecurityException) {
+            Log.w(TAG, "SecurityException scheduling exact alarm for medId=$medicationId: ${se.message}")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+            } else {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+            }
         }
+    }
+
+    fun scheduleReminder(context: Context? = null, item: MedicationItem) {
+        val ctx = context ?: appContext ?: return
+        if (!SessionManager.getReminderMedication()) return
+
+        val reminderTimeStr = item.reminderTime?.trim()?.ifBlank { "08:00" } ?: "08:00"
+        val (hour, minute) = parseHourMinute(reminderTimeStr)
+        val triggerAtMillis = computeNextTriggerMillis(hour, minute, forceNextDay = false)
+
+        scheduleAlarmAt(
+            context = ctx,
+            triggerAtMillis = triggerAtMillis,
+            medicationId = item.id,
+            name = item.name,
+            dosageAndTime = item.dosageAndTime,
+            doctorNote = item.doctorPrescriptionNote,
+            reminderTimeStr = reminderTimeStr
+        )
     }
 
     fun scheduleNextDay(
@@ -116,45 +201,20 @@ object MedicationNotificationScheduler {
         reminderTimeStr: String
     ) {
         val ctx = context ?: appContext ?: return
-        val timeParts = reminderTimeStr.split(":")
-        val hour = timeParts.getOrNull(0)?.toIntOrNull() ?: 8
-        val minute = timeParts.getOrNull(1)?.toIntOrNull() ?: 0
+        if (!SessionManager.getReminderMedication()) return
 
-        val cal = Calendar.getInstance().apply {
-            add(Calendar.DAY_OF_YEAR, 1)
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
+        val (hour, minute) = parseHourMinute(reminderTimeStr)
+        val triggerAtMillis = computeNextTriggerMillis(hour, minute, forceNextDay = true)
 
-        val intent = Intent(ctx, MedicationReminderReceiver::class.java).apply {
-            action = ACTION_MEDICATION_REMINDER
-            putExtra(EXTRA_MEDICATION_ID, medicationId)
-            putExtra(EXTRA_MEDICATION_NAME, name)
-            putExtra(EXTRA_DOSAGE_AND_TIME, dosageAndTime)
-            putExtra(EXTRA_DOCTOR_NOTE, doctorNote)
-            putExtra(EXTRA_REMINDER_TIME, reminderTimeStr)
-        }
-
-        val requestCode = medicationId * 100
-        val pendingIntent = PendingIntent.getBroadcast(
-            ctx,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        scheduleAlarmAt(
+            context = ctx,
+            triggerAtMillis = triggerAtMillis,
+            medicationId = medicationId,
+            name = name,
+            dosageAndTime = dosageAndTime,
+            doctorNote = doctorNote,
+            reminderTimeStr = reminderTimeStr
         )
-
-        val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager?.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pendingIntent)
-            } else {
-                alarmManager?.setExact(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pendingIntent)
-            }
-        } catch (_: Exception) {
-            alarmManager?.set(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pendingIntent)
-        }
     }
 
     fun cancelReminder(context: Context? = null, medicationId: Int) {
@@ -256,29 +316,28 @@ object MedicationNotificationScheduler {
 
     fun rescheduleAll(context: Context? = null, items: List<MedicationItem>) {
         val ctx = context ?: appContext ?: return
+        val previousIds = getCachedMedications(ctx).map { it.id }.toSet()
+        val allIdsToReset = previousIds + items.map { it.id }
+
         cacheMedications(ctx, items)
         val enabled = SessionManager.getReminderMedication()
-        val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
 
-        items.forEach { item ->
-            val requestCode = item.id * 100
-            val intent = Intent(ctx, MedicationReminderReceiver::class.java).apply {
-                action = ACTION_MEDICATION_REMINDER
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                ctx,
-                requestCode,
-                intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            if (pendingIntent != null) {
-                alarmManager?.cancel(pendingIntent)
-                pendingIntent.cancel()
-            }
+        allIdsToReset.forEach { medId ->
+            cancelReminder(ctx, medId)
+        }
 
-            if (enabled && item.isActive) {
+        if (enabled) {
+            items.filter { it.isActive }.forEach { item ->
                 scheduleReminder(ctx, item)
             }
+        }
+    }
+
+    fun rescheduleCached(context: Context? = null) {
+        val ctx = context ?: appContext ?: return
+        val cachedMeds = getCachedMedications(ctx)
+        if (cachedMeds.isNotEmpty()) {
+            rescheduleAll(ctx, cachedMeds)
         }
     }
 
