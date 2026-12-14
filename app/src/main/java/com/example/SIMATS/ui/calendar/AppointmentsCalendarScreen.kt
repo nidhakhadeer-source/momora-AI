@@ -1,7 +1,6 @@
 package com.example.SIMATS.ui.calendar
 
 import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -91,9 +90,16 @@ fun AppointmentsCalendarScreen(
         uiState = uiState,
         selectedNavIndex = selectedNavIndex,
         onVisitTypeToggled = { inPerson -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnVisitTypeToggled(inPerson)) },
+        onDoctorSelected = { docId -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnDoctorSelected(docId)) },
         onDateSelected = { day -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnDateSelected(day)) },
+        onDateIsoSelected = { iso -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnDateIsoSelected(iso)) },
         onTimeSlotSelected = { slot -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnTimeSlotSelected(slot)) },
         onConfirmAppointmentClick = { viewModel.onEvent(AppointmentsCalendarUiEvent.OnConfirmAppointmentClicked) },
+        onOpenRescheduleDialog = { appt -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnOpenRescheduleDialog(appt)) },
+        onRescheduleDateSelected = { iso -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnRescheduleDateSelected(iso)) },
+        onRescheduleSlotSelected = { slot -> viewModel.onEvent(AppointmentsCalendarUiEvent.OnRescheduleSlotSelected(slot)) },
+        onConfirmRescheduleDialog = { viewModel.onEvent(AppointmentsCalendarUiEvent.OnConfirmRescheduleDialog) },
+        onDismissRescheduleDialog = { viewModel.onEvent(AppointmentsCalendarUiEvent.OnDismissRescheduleDialog) },
         onRescheduleUpcoming = { id, newDate, newTime ->
             viewModel.onEvent(AppointmentsCalendarUiEvent.OnRescheduleUpcomingAppointment(id, newDate, newTime))
         },
@@ -123,9 +129,16 @@ fun AppointmentsCalendarScreenContent(
     modifier: Modifier = Modifier,
     uiState: AppointmentsCalendarUiState = AppointmentsCalendarUiState(),
     onVisitTypeToggled: (Boolean) -> Unit = {},
+    onDoctorSelected: (Int) -> Unit = {},
     onDateSelected: (Int) -> Unit = {},
+    onDateIsoSelected: (String) -> Unit = {},
     onTimeSlotSelected: (String) -> Unit = {},
     onConfirmAppointmentClick: () -> Unit = {},
+    onOpenRescheduleDialog: (com.example.SIMATS.data.model.UpcomingAppointmentItem) -> Unit = {},
+    onRescheduleDateSelected: (String) -> Unit = {},
+    onRescheduleSlotSelected: (String) -> Unit = {},
+    onConfirmRescheduleDialog: () -> Unit = {},
+    onDismissRescheduleDialog: () -> Unit = {},
     onRescheduleUpcoming: (Int, String, String) -> Unit = { _, _, _ -> },
     onCancelUpcoming: (Int) -> Unit = {},
     onDismissConfirmationDialog: () -> Unit = {},
@@ -263,6 +276,7 @@ fun AppointmentsCalendarScreenContent(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Assigned Doctor Card
+            val doctorsList = data?.doctors ?: emptyList()
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -271,55 +285,100 @@ fun AppointmentsCalendarScreenContent(
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
                     .padding(14.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Column {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            StethoscopeIcon(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                StethoscopeIcon(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column {
+                                Text(
+                                    text = data?.doctorName ?: "Dr Amelia Chen",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = data?.doctorSpecialty ?: "Obstetrician · Willow Maternity Clinic",
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
 
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column {
+                        val activeDuration = data?.slotDurationMinutes?.takeIf { it > 0 } ?: 30
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
                             Text(
-                                text = data?.doctorName ?: "Dr Amelia Chen",
-                                fontSize = 15.sp,
+                                text = "$activeDuration min",
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = data?.doctorSpecialty ?: "Obstetrician · Willow Maternity Clinic",
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "Assigned",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    if (doctorsList.size > 1) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            doctorsList.chunked(2).forEach { rowDocs ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowDocs.forEach { doc ->
+                                        val isCurrentDoc = doc.id == (uiState.selectedDoctorId ?: data?.doctorId)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (isCurrentDoc) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                    else MaterialTheme.colorScheme.surfaceVariant
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (isCurrentDoc) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                                .clickable { onDoctorSelected(doc.id) }
+                                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                        ) {
+                                            Text(
+                                                text = doc.name,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (isCurrentDoc) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isCurrentDoc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                    if (rowDocs.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -366,7 +425,8 @@ fun AppointmentsCalendarScreenContent(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Month Title & Next Month Button
+            // Month Title, Pick Date & Next Month Button
+            val pickerContext = LocalContext.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -381,13 +441,44 @@ fun AppointmentsCalendarScreenContent(
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                Text(
-                    text = "Next month ➔",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable { onNextMonthClick() }
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Pick date",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable {
+                            val cal = Calendar.getInstance()
+                            uiState.selectedDateIso?.let { iso ->
+                                try {
+                                    SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(iso)?.let { cal.time = it }
+                                } catch (_: Exception) {}
+                            }
+                            val dp = DatePickerDialog(
+                                pickerContext,
+                                { _, y, m, d ->
+                                    val chosen = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
+                                    onDateIsoSelected(chosen)
+                                },
+                                cal.get(Calendar.YEAR),
+                                cal.get(Calendar.MONTH),
+                                cal.get(Calendar.DAY_OF_MONTH)
+                            )
+                            dp.datePicker.minDate = System.currentTimeMillis() - 1000
+                            dp.show()
+                        }
+                    )
+                    Text(
+                        text = "Next month ➔",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onNextMonthClick() }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -412,7 +503,7 @@ fun AppointmentsCalendarScreenContent(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     data?.availableDates?.forEach { item ->
                         val isSelected = uiState.selectedDayOfMonth == item.dayOfMonth
@@ -424,10 +515,10 @@ fun AppointmentsCalendarScreenContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(64.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .height(60.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(itemBg)
-                                .border(1.dp, itemBorder, RoundedCornerShape(14.dp))
+                                .border(1.dp, itemBorder, RoundedCornerShape(12.dp))
                                 .clickable { onDateSelected(item.dayOfMonth) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -436,13 +527,13 @@ fun AppointmentsCalendarScreenContent(
                             ) {
                                 Text(
                                     text = item.dayOfWeek,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     color = dayOfWeekColor
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "${item.dayOfMonth}",
-                                    fontSize = 16.sp,
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = dayOfMonthColor
                                 )
@@ -455,8 +546,11 @@ fun AppointmentsCalendarScreenContent(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Available Times Section
+            val slotDurationMins = uiState.slotsForSelectedDate.firstOrNull()?.durationMinutes
+                ?: data?.slotDurationMinutes?.takeIf { it > 0 }
+                ?: 30
             Text(
-                text = "Available times · Clinic local time",
+                text = "Available $slotDurationMins-min slots · Clinic local time",
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -464,14 +558,11 @@ fun AppointmentsCalendarScreenContent(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Time Slots Row
-            val displayedSlots = if (uiState.availableTimeSlotsForSelectedDate.isNotEmpty()) {
-                uiState.availableTimeSlotsForSelectedDate
-            } else {
-                data?.availableTimeSlots ?: emptyList()
-            }
+            // Dynamic Time Slots Grid
+            val visibleScheduleSlots = uiState.slotsForSelectedDate.filter { !it.isPast }
+            val availableSlotItems = visibleScheduleSlots.filter { it.isAvailable }
 
-            if (displayedSlots.isEmpty()) {
+            if (uiState.isSlotsLoading) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -482,38 +573,79 @@ fun AppointmentsCalendarScreenContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No time slots available for this date",
+                        text = "Loading $slotDurationMins-minute slots...",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            } else if (availableSlotItems.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    displayedSlots.forEach { slot ->
-                        val isSelected = uiState.selectedTimeSlot == slot
-                        val slotBg = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
-                        val slotBorder = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
-                        val slotColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(slotBg)
-                                .border(1.dp, slotBorder, RoundedCornerShape(12.dp))
-                                .clickable { onTimeSlotSelected(slot) },
-                            contentAlignment = Alignment.Center
+                    Text(
+                        text = "No Slots Available",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    visibleScheduleSlots.chunked(3).forEach { rowSlots ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = slot,
-                                fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = slotColor
-                            )
+                            rowSlots.forEach { slot ->
+                                val isSelected = slot.isAvailable && uiState.selectedTimeSlot == slot.time
+                                val slotBg = when {
+                                    !slot.isAvailable -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                }
+                                val slotBorder = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+                                val slotColor = when {
+                                    !slot.isAvailable -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                    isSelected -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(slotBg)
+                                        .border(1.dp, slotBorder, RoundedCornerShape(12.dp))
+                                        .clickable(enabled = slot.isAvailable) {
+                                            if (slot.isAvailable) onTimeSlotSelected(slot.time)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = slot.label.ifBlank { slot.time },
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = slotColor
+                                        )
+                                        Text(
+                                            text = if (slot.isBooked) "Booked" else "${slot.durationMinutes.takeIf { it > 0 } ?: slotDurationMins} min",
+                                            fontSize = 9.5.sp,
+                                            color = slotColor.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(3 - rowSlots.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -556,7 +688,7 @@ fun AppointmentsCalendarScreenContent(
                     val monthTitleStr = uiState.selectedMonthTitle
                         ?: data?.monthTitle
                         ?: SimpleDateFormat("MMMM yyyy", Locale.US).format(Calendar.getInstance().time)
-                    val timeSlotStr = uiState.selectedTimeSlot ?: "10:30"
+                    val timeSlotStr = uiState.selectedTimeSlot ?: "No slot selected"
 
                     Text(
                         text = "$dayOfWeekStr, $dayOfMonthVal $monthTitleStr · $timeSlotStr",
@@ -597,20 +729,29 @@ fun AppointmentsCalendarScreenContent(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Confirm appointment Button
+            val canBookSelectedSlot =
+                !uiState.isLoading &&
+                    !uiState.isSlotsLoading &&
+                    uiState.availableTimeSlotsForSelectedDate.isNotEmpty() &&
+                    !uiState.selectedTimeSlot.isNullOrBlank()
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable { if (!uiState.isLoading) onConfirmAppointmentClick() },
+                    .background(
+                        if (canBookSelectedSlot) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    .clickable(enabled = canBookSelectedSlot) { onConfirmAppointmentClick() },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = if (uiState.isLoading) "Confirming..." else "Confirm appointment",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimary
+                    color = if (canBookSelectedSlot) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -684,35 +825,7 @@ fun AppointmentsCalendarScreenContent(
                                             .clip(RoundedCornerShape(50))
                                             .background(MaterialTheme.colorScheme.surfaceVariant)
                                             .clickable(enabled = !uiState.isManagingAppointment) {
-                                                val cal = Calendar.getInstance()
-                                                try {
-                                                    SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                                                        .parse(appt.appointmentDate)?.let { cal.time = it }
-                                                } catch (_: Exception) {}
-                                                val dateDialog = DatePickerDialog(
-                                                    context,
-                                                    { _, y, m, d ->
-                                                        val pickedDate = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
-                                                        val timeParts = appt.appointmentTime.split(":")
-                                                        val initH = timeParts.getOrNull(0)?.toIntOrNull() ?: 10
-                                                        val initM = timeParts.getOrNull(1)?.toIntOrNull() ?: 30
-                                                        TimePickerDialog(
-                                                            context,
-                                                            { _, hh, mm ->
-                                                                val pickedTime = String.format(Locale.US, "%02d:%02d", hh, mm)
-                                                                onRescheduleUpcoming(appt.id, pickedDate, pickedTime)
-                                                            },
-                                                            initH,
-                                                            initM,
-                                                            true
-                                                        ).show()
-                                                    },
-                                                    cal.get(Calendar.YEAR),
-                                                    cal.get(Calendar.MONTH),
-                                                    cal.get(Calendar.DAY_OF_MONTH)
-                                                )
-                                                dateDialog.datePicker.minDate = System.currentTimeMillis() - 1000
-                                                dateDialog.show()
+                                                onOpenRescheduleDialog(appt)
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -780,6 +893,140 @@ fun AppointmentsCalendarScreenContent(
         DashboardBottomNavBar(
             selectedIndex = selectedNavIndex,
             onTabSelected = onNavTabSelected
+        )
+    }
+
+    // Reschedule 30-Minute Slot Picker Dialog
+    if (uiState.rescheduleTarget != null) {
+        val dlgContext = LocalContext.current
+        val availReschedSlots = uiState.rescheduleSlots.filter { it.isAvailable }
+        AlertDialog(
+            onDismissRequest = onDismissRescheduleDialog,
+            title = {
+                Text(
+                    text = "Reschedule Visit",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                val reschedDur = uiState.rescheduleSlots.firstOrNull()?.durationMinutes
+                    ?: data?.slotDurationMinutes?.takeIf { it > 0 }
+                    ?: 30
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${uiState.rescheduleTarget.doctorName} · $reschedDur min",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable {
+                                val cal = Calendar.getInstance()
+                                try {
+                                    SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                                        .parse(uiState.rescheduleDateIso)?.let { cal.time = it }
+                                } catch (_: Exception) {}
+                                val dp = DatePickerDialog(
+                                    dlgContext,
+                                    { _, y, m, d ->
+                                        val picked = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
+                                        onRescheduleDateSelected(picked)
+                                    },
+                                    cal.get(Calendar.YEAR),
+                                    cal.get(Calendar.MONTH),
+                                    cal.get(Calendar.DAY_OF_MONTH)
+                                )
+                                dp.datePicker.minDate = System.currentTimeMillis() - 1000
+                                dp.show()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Date: ${uiState.rescheduleDateIso}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    if (uiState.isRescheduleSlotsLoading) {
+                        Text(
+                            text = "Loading available slots...",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (availReschedSlots.isEmpty()) {
+                        Text(
+                            text = "No Slots Available",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFB71C1C)
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            uiState.rescheduleSlots.filter { !it.isPast }.chunked(2).forEach { rowSlots ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    rowSlots.forEach { slot ->
+                                        val isPicked = slot.isAvailable && uiState.rescheduleTimeSlot == slot.time
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    when {
+                                                        !slot.isAvailable -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                                        isPicked -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                                    }
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (isPicked) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                                .clickable(enabled = slot.isAvailable) {
+                                                    if (slot.isAvailable) onRescheduleSlotSelected(slot.time)
+                                                }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (slot.isBooked) "${slot.label} (Booked)" else slot.label.ifBlank { slot.time },
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (slot.isAvailable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                            )
+                                        }
+                                    }
+                                    if (rowSlots.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = availReschedSlots.isNotEmpty() && uiState.rescheduleTimeSlot.isNotBlank() && !uiState.isManagingAppointment,
+                    onClick = onConfirmRescheduleDialog
+                ) {
+                    Text("Confirm New Time", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissRescheduleDialog) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 

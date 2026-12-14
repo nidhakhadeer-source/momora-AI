@@ -103,7 +103,9 @@ class DoctorAvailabilityViewModel(
                 result.fold(
                     onSuccess = { data ->
                         val remoteSlots = data.weeklyHours.ifEmpty { data.availability }
-                        val defaultSlotMin = remoteSlots.firstOrNull()?.slotMinutes?.takeIf { it in listOf(15, 20, 30, 60) } ?: 30
+                        val defaultSlotMin = (remoteSlots.firstOrNull { it.isActive } ?: remoteSlots.firstOrNull())
+                            ?.slotMinutes
+                            ?.takeIf { it in 5..480 } ?: 30
 
                         // Merge remote slots into all 7 weekdays
                         val merged = allWeekdays.map { dayName ->
@@ -112,7 +114,7 @@ class DoctorAvailabilityViewModel(
                                 match.copy(
                                     startTime = match.startTime.formatDoctorTime().ifBlank { "09:00" },
                                     endTime = match.endTime.formatDoctorTime().ifBlank { "17:00" },
-                                    slotMinutes = match.slotMinutes.takeIf { it in listOf(15, 20, 30, 60) } ?: defaultSlotMin
+                                    slotMinutes = match.slotMinutes.takeIf { it in 5..480 } ?: defaultSlotMin
                                 )
                             } else {
                                 DoctorAvailabilitySlot(

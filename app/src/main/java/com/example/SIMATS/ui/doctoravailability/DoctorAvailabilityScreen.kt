@@ -243,16 +243,7 @@ fun DoctorAvailabilityScreenContent(
                     color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "Configure weekly consultation hours and appointment slot duration.",
-                    fontSize = 13.sp,
-                    color = if (isDark) Color(0xFFB5ACB9) else MomoraBodyMuted,
-                    lineHeight = 17.sp
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Slot Length Selector
                 Box(
@@ -269,12 +260,6 @@ fun DoctorAvailabilityScreenContent(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isDark) Color(0xFFEDE7EF) else MomoraPurpleDark
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Standard duration for each patient appointment booking.",
-                            fontSize = 11.5.sp,
-                            color = if (isDark) Color(0xFFB5ACB9) else MomoraBodyMuted
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 

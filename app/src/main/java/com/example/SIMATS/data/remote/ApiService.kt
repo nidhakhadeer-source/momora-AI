@@ -249,7 +249,10 @@ interface ApiService {
     // -------------------------------------------------------------------------
     @GET("appointments/appointments.php")
     suspend fun getAppointmentBookingData(
-        @Query("user_id") userId: Int? = null
+        @Query("user_id") userId: Int? = null,
+        @Query("doctor_id") doctorId: Int? = null,
+        @Query("date") date: String? = null,
+        @Query("tzOffsetMinutes") tzOffsetMinutes: Int? = null
     ): DataResponse<AppointmentBookingData>
 
     @FormUrlEncoded
@@ -263,7 +266,8 @@ interface ApiService {
     suspend fun reschedulePatientAppointment(
         @Field("appointmentId") appointmentId: Int,
         @Field("newDate") newDate: String,
-        @Field("newTime") newTime: String
+        @Field("newTime") newTime: String,
+        @Field("tzOffsetMinutes") tzOffsetMinutes: Int? = null
     ): BaseResponse
 
     @FormUrlEncoded
