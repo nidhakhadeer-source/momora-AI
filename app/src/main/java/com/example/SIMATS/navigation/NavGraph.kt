@@ -65,6 +65,8 @@ import com.example.SIMATS.ui.home.HomeUiEvent
 import com.example.SIMATS.ui.home.HomeViewModel
 import com.example.SIMATS.ui.login.LoginScreen
 import com.example.SIMATS.ui.login.LoginViewModel
+import com.example.SIMATS.ui.maternalml.MaternalMlAssessmentScreen
+import com.example.SIMATS.ui.maternalml.MaternalMlAssessmentViewModel
 import com.example.SIMATS.ui.main.MainScreen
 import com.example.SIMATS.ui.main.MainViewModel
 import com.example.SIMATS.ui.managedoctors.ManageDoctorsScreen
@@ -111,6 +113,7 @@ private val PatientScreens: Set<Screen> = setOf(
     Screen.HealthReport,
     Screen.WeightTracker,
     Screen.BloodPressure,
+    Screen.MaternalMlAssessment,
     Screen.BabyDevelopment,
     Screen.AiChat,
     Screen.Symptom,
@@ -176,7 +179,7 @@ fun getSelectedNavIndexForScreen(screen: Screen): Int = when (screen) {
 
     // Patient
     Screen.Home -> 0
-    Screen.DueDate, Screen.Symptom, Screen.HealthReport, Screen.WeightTracker, Screen.BloodPressure, Screen.BabyDevelopment -> 1
+    Screen.DueDate, Screen.Symptom, Screen.HealthReport, Screen.WeightTracker, Screen.BloodPressure, Screen.MaternalMlAssessment, Screen.BabyDevelopment -> 1
     Screen.AiChat -> 2
     Screen.AppointmentsCalendar, Screen.Nutrition, Screen.Medication, Screen.MedicalReports, Screen.Notifications, Screen.PatientDoctorAdvice -> 3
     Screen.AppointmentsCalendar, Screen.Nutrition, Screen.Medication, Screen.MedicalReports, Screen.Notifications, Screen.PatientDoctorAdvice, Screen.PatientEPrescriptions -> 3
@@ -542,6 +545,7 @@ fun AppNavHost() {
                 onPregnancyDetailsClick = { navigateTo(Screen.DueDate) },
                 onBloodPressureClick = { navigateTo(Screen.BloodPressure) },
                 onWeightClick = { navigateTo(Screen.WeightTracker) },
+                onMaternalMlAssessmentClick = { navigateTo(Screen.MaternalMlAssessment) },
                 onAskAiClick = { navigateTo(Screen.AiChat) },
                 onBabyGrowthClick = { navigateTo(Screen.BabyDevelopment) },
                 onNutritionClick = { navigateTo(Screen.Nutrition) },
@@ -583,6 +587,7 @@ fun AppNavHost() {
                 onNotificationClick = { navigateTo(Screen.Notifications) },
                 onBabyDevelopmentClick = { navigateTo(Screen.BabyDevelopment) },
                 onLogSymptomsClick = { navigateTo(Screen.Symptom) },
+                onMaternalMlAssessmentClick = { navigateTo(Screen.MaternalMlAssessment) },
                 onNavTabSelected = ::onPatientTab
             )
         }
@@ -591,7 +596,23 @@ fun AppNavHost() {
             HealthReportScreen(
                 viewModel = healthReportViewModel,
                 selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
+                onAddReadingClick = { navigateTo(Screen.BloodPressure) },
+                onWeightTrackerClick = { navigateTo(Screen.WeightTracker) },
+                onBloodPressureTrackerClick = { navigateTo(Screen.BloodPressure) },
+                onSymptomCheckerClick = { navigateTo(Screen.Symptom) },
+                onMaternalMlAssessmentClick = { navigateTo(Screen.MaternalMlAssessment) },
+                onNotificationClick = { navigateTo(Screen.Notifications) },
                 onNavigateBack = { navigateBack() },
+                onNavTabSelected = ::onPatientTab
+            )
+        }
+        Screen.MaternalMlAssessment -> {
+            val maternalMlViewModel: MaternalMlAssessmentViewModel = viewModel()
+            MaternalMlAssessmentScreen(
+                viewModel = maternalMlViewModel,
+                selectedNavIndex = getSelectedNavIndexForScreen(activeScreen),
+                onNavigateBack = { navigateBack() },
+                onNotificationClick = { navigateTo(Screen.Notifications) },
                 onNavTabSelected = ::onPatientTab
             )
         }

@@ -61,6 +61,12 @@ fun HealthReportScreen(
     viewModel: HealthReportViewModel,
     modifier: Modifier = Modifier,
     selectedNavIndex: Int = 1,
+    onAddReadingClick: () -> Unit = {},
+    onWeightTrackerClick: () -> Unit = {},
+    onBloodPressureTrackerClick: () -> Unit = {},
+    onSymptomCheckerClick: () -> Unit = {},
+    onMaternalMlAssessmentClick: () -> Unit = {},
+    onNotificationClick: () -> Unit = {},
     onNavigateBack: () -> Unit = {},
     onNavTabSelected: (Int) -> Unit = {}
 ) {
@@ -70,15 +76,31 @@ fun HealthReportScreen(
         modifier = modifier,
         uiState = uiState,
         selectedNavIndex = selectedNavIndex,
-        onAddReadingClick = { viewModel.onEvent(HealthReportUiEvent.OnAddReadingClicked) },
-        onWeightTrackerClick = { viewModel.onEvent(HealthReportUiEvent.OnWeightTrackerClicked) },
-        onBloodPressureTrackerClick = { viewModel.onEvent(HealthReportUiEvent.OnBloodPressureTrackerClicked) },
-        onSymptomCheckerClick = { viewModel.onEvent(HealthReportUiEvent.OnSymptomCheckerClicked) },
+        onAddReadingClick = {
+            viewModel.onEvent(HealthReportUiEvent.OnAddReadingClicked)
+            onAddReadingClick()
+        },
+        onWeightTrackerClick = {
+            viewModel.onEvent(HealthReportUiEvent.OnWeightTrackerClicked)
+            onWeightTrackerClick()
+        },
+        onBloodPressureTrackerClick = {
+            viewModel.onEvent(HealthReportUiEvent.OnBloodPressureTrackerClicked)
+            onBloodPressureTrackerClick()
+        },
+        onSymptomCheckerClick = {
+            viewModel.onEvent(HealthReportUiEvent.OnSymptomCheckerClicked)
+            onSymptomCheckerClick()
+        },
+        onMaternalMlAssessmentClick = onMaternalMlAssessmentClick,
         onBackClick = {
             viewModel.onEvent(HealthReportUiEvent.OnBackClicked)
             onNavigateBack()
         },
-        onNotificationClick = { viewModel.onEvent(HealthReportUiEvent.OnNotificationClicked) },
+        onNotificationClick = {
+            viewModel.onEvent(HealthReportUiEvent.OnNotificationClicked)
+            onNotificationClick()
+        },
         onRetryClick = { viewModel.onEvent(HealthReportUiEvent.OnRetryClicked) },
         onNavTabSelected = { index ->
             viewModel.onEvent(HealthReportUiEvent.OnNavTabSelected(index))
@@ -108,6 +130,7 @@ fun HealthReportScreenContent(
     onWeightTrackerClick: () -> Unit = {},
     onBloodPressureTrackerClick: () -> Unit = {},
     onSymptomCheckerClick: () -> Unit = {},
+    onMaternalMlAssessmentClick: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onNotificationClick: () -> Unit = {},
     onRetryClick: () -> Unit = {},
@@ -348,6 +371,16 @@ fun HealthReportScreenContent(
                     subtitle = "Log how you feel and get AI education",
                     icon = { ClipboardIcon(color = MomoraPurplePrimary, modifier = Modifier.size(16.dp)) },
                     onClick = onSymptomCheckerClick
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Item 4: Maternal Health ML Assessment
+                TrackerRow(
+                    title = "Maternal Health ML Assessment",
+                    subtitle = "Experimental vitals predictive screening",
+                    icon = { PulseIcon(color = MomoraPurplePrimary, modifier = Modifier.size(16.dp)) },
+                    onClick = onMaternalMlAssessmentClick
                 )
             }
 

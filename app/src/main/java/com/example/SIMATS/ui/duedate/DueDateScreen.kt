@@ -86,6 +86,7 @@ fun DueDateScreen(
     onNotificationClick: () -> Unit = {},
     onBabyDevelopmentClick: () -> Unit = {},
     onLogSymptomsClick: () -> Unit = {},
+    onMaternalMlAssessmentClick: () -> Unit = {},
     selectedNavIndex: Int = 1,
     onNavTabSelected: (Int) -> Unit = {}
 ) {
@@ -123,6 +124,7 @@ fun DueDateScreen(
         onCancelAppointmentClick = { viewModel.onEvent(DueDateUiEvent.OnCancelAppointmentClicked) },
         onBabyDevelopmentClick = onBabyDevelopmentClick,
         onLogSymptomsClick = onLogSymptomsClick,
+        onMaternalMlAssessmentClick = onMaternalMlAssessmentClick,
         onRetryClick = { viewModel.onEvent(DueDateUiEvent.OnRetryClicked) },
         onNavTabSelected = { index ->
             viewModel.onEvent(DueDateUiEvent.OnNavTabSelected(index))
@@ -150,6 +152,7 @@ fun DueDateScreenContent(
     onCancelAppointmentClick: () -> Unit = {},
     onBabyDevelopmentClick: () -> Unit = {},
     onLogSymptomsClick: () -> Unit = {},
+    onMaternalMlAssessmentClick: () -> Unit = {},
     onRetryClick: () -> Unit = {},
     selectedNavIndex: Int = 1,
     onNavTabSelected: (Int) -> Unit = {}
@@ -1101,6 +1104,69 @@ fun DueDateScreenContent(
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = "Record how you're feeling and share symptoms with your doctor.",
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Text(
+                            text = "›",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Maternal Health ML Assessment Card (under Vitals & Symptoms / Track)
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                        .clickable { onMaternalMlAssessmentClick() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(text = "📊", fontSize = 18.sp)
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Maternal Health ML Assessment",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Enter maternal vitals to run an experimental predictive screening.",
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

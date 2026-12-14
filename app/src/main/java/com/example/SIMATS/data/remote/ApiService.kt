@@ -29,6 +29,8 @@ import com.example.SIMATS.data.model.PatientPrescriptionItem
 import com.example.SIMATS.data.model.SaveAvailabilityRequest
 import com.example.SIMATS.data.model.VerifyPrescriptionResponse
 import com.example.SIMATS.data.model.HealthMonitoringData
+import com.example.SIMATS.data.model.MaternalMlPredictionRequest
+import com.example.SIMATS.data.model.MaternalMlPredictionResponse
 import com.example.SIMATS.data.model.MedicalReportItem
 import com.example.SIMATS.data.model.MedicationReminderData
 import com.example.SIMATS.data.model.NotificationItem
@@ -640,4 +642,12 @@ interface ApiService {
         @Field("pharmacy_name") pharmacyName: String,
         @Field("pharmacist_name") pharmacistName: String
     ): DispensePrescriptionResponse
+
+    // -------------------------------------------------------------------------
+    // Maternal Health ML Assessment
+    // -------------------------------------------------------------------------
+    @POST("ml_prediction/predict.php")
+    suspend fun predictMaternalRisk(
+        @Body request: MaternalMlPredictionRequest
+    ): MaternalMlPredictionResponse
 }

@@ -69,6 +69,7 @@ fun ScreenMenuScreen(
         MenuItemData("12", "Baby Growth Tracker", "Fetal development size & milestones", Screen.BabyDevelopment),
         MenuItemData("13", "AI Pregnancy Chat", "AI assistant Q&A and advice", Screen.AiChat),
         MenuItemData("14", "Symptom Checker", "Log symptoms and intensity", Screen.Symptom),
+        MenuItemData("14b", "Maternal Health ML Assessment", "Experimental vitals category screening", Screen.MaternalMlAssessment),
         MenuItemData("15", "Nutrition Recommendations", "Trimester meal ideas & guidelines", Screen.Nutrition),
         MenuItemData("16", "Medication Reminders", "Daily routine & pill tracking", Screen.Medication),
         MenuItemData("17", "Appointment Booking", "Select doctor, date & time slot", Screen.AppointmentsCalendar),

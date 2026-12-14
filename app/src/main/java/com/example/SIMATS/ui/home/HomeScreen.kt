@@ -81,6 +81,7 @@ fun HomeScreen(
     onPregnancyDetailsClick: () -> Unit = {},
     onBloodPressureClick: () -> Unit = {},
     onWeightClick: () -> Unit = {},
+    onMaternalMlAssessmentClick: () -> Unit = {},
     onAskAiClick: () -> Unit = {},
     onBabyGrowthClick: () -> Unit = {},
     onNutritionClick: () -> Unit = {},
@@ -131,6 +132,7 @@ fun HomeScreen(
             viewModel.onEvent(HomeUiEvent.OnWeightCardClicked)
             onWeightClick()
         },
+        onMaternalMlAssessmentClick = onMaternalMlAssessmentClick,
         onAskAiClick = {
             viewModel.onEvent(HomeUiEvent.OnAskAiClicked)
             onAskAiClick()
@@ -200,6 +202,7 @@ fun HomeScreenContent(
     onPregnancyDetailsClick: () -> Unit = {},
     onBloodPressureClick: () -> Unit = {},
     onWeightClick: () -> Unit = {},
+    onMaternalMlAssessmentClick: () -> Unit = {},
     onAskAiClick: () -> Unit = {},
     onBabyGrowthClick: () -> Unit = {},
     onNutritionClick: () -> Unit = {},
@@ -602,6 +605,70 @@ fun HomeScreenContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Vitals & Symptoms: Maternal Health ML Assessment Card
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onMaternalMlAssessmentClick() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(text = "🩺", fontSize = 17.sp)
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Maternal Health ML Assessment",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Vitals & Symptoms · Experimental predictive screening",
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Text(
+                            text = "›",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 

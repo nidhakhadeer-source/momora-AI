@@ -12,6 +12,7 @@ sealed class Screen(val route: String) {
     data object HealthReport : Screen("health_report")
     data object WeightTracker : Screen("weight_tracker")
     data object BloodPressure : Screen("blood_pressure")
+    data object MaternalMlAssessment : Screen("maternal_ml_assessment")
     data object BabyDevelopment : Screen("baby_development")
     data object AiChat : Screen("ai_chat")
     data object Symptom : Screen("symptom")
