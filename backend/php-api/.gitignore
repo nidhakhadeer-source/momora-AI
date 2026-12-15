@@ -1,0 +1,30 @@
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files & logs
+*.log
+*.tmp
+tmp/
+cache/
+
+# IDE configurations
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# Environment & Secrets (Never commit secrets)
+.env
+.env.local
+.env.*.local
+
+# Uploads (ignore user uploaded images, retain structure and security)
+uploads/profiles/*
+!uploads/profiles/.gitkeep
+# Patient medical reports - never commit private documents
+uploads/reports/*
+!uploads/reports/.htaccess
+
+
