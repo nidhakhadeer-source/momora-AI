@@ -60,14 +60,18 @@ export type {
 } from './messaging'
 export type {
   AppointmentBookingData,
+  AppointmentSlotItem,
   BabyDevelopmentData,
   BabyDevelopmentHighlight,
   BloodPressureData,
+  BookingDoctorItem,
   CalendarDateItem,
   ChartPoint,
   ChatMessage,
   DailyCareItem,
   HealthMonitoringData,
+  MaternalMlPredictionRequest,
+  MaternalMlPredictionResponse,
   MedicalReportItem,
   MedicationHistoryItem,
   MedicationItem,

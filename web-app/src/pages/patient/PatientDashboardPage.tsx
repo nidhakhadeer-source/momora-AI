@@ -583,6 +583,17 @@ export function PatientDashboardPage() {
             <CardHeader title="Care Shortcuts" subtitle="Jump directly to clinical tools" />
             <div className="grid gap-2.5">
               <Link
+                to="/patient/ml-assessment"
+                className="flex items-center justify-between rounded-xl border border-momora-border-subtle px-3.5 py-2.5 text-sm font-medium text-momora-purple-text transition hover:border-momora-purple/40 hover:bg-momora-surface-subtle/60 dark:border-[#342a3d] dark:text-[#ede7ef] dark:hover:bg-[#251f2d]"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Activity className="h-4 w-4 text-momora-purple" />
+                  Maternal Health ML Assessment
+                </span>
+                <ArrowRight className="h-4 w-4 text-momora-muted" />
+              </Link>
+
+              <Link
                 to="/patient/doctor-advice"
                 className="flex items-center justify-between rounded-xl border border-momora-border-subtle px-3.5 py-2.5 text-sm font-medium text-momora-purple-text transition hover:border-momora-purple/40 hover:bg-momora-surface-subtle/60 dark:border-[#342a3d] dark:text-[#ede7ef] dark:hover:bg-[#251f2d]"
               >

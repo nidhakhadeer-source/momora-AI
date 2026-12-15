@@ -54,6 +54,7 @@ export const ROLE_NAVIGATION: Record<UserRole, NavGroupConfig[]> = {
         { label: 'Blood Pressure', path: '/patient/blood-pressure', icon: HeartPulse },
         { label: 'Weight Tracker', path: '/patient/weight', icon: Scale },
         { label: 'Symptom Logger', path: '/patient/symptoms', icon: Thermometer },
+        { label: 'Maternal Health ML Assessment', path: '/patient/ml-assessment', icon: Activity },
       ],
     },
     {

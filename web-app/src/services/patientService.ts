@@ -5,6 +5,8 @@ import type {
   BabyDevelopmentData,
   BloodPressureData,
   HealthMonitoringData,
+  MaternalMlPredictionRequest,
+  MaternalMlPredictionResponse,
   MedicalReportItem,
   MedicationReminderData,
   NutritionPlanData,
@@ -17,7 +19,7 @@ import type {
   SymptomEntryData,
   WeightTrackerData,
 } from '@/types'
-import { apiFetchBlob, apiGet, apiPostForm, apiPostMultipart } from './apiClient'
+import { apiFetchBlob, apiGet, apiPostForm, apiPostJson, apiPostMultipart } from './apiClient'
 
 export const patientService = {
   // Profile
@@ -104,6 +106,13 @@ export const patientService = {
     return apiPostForm<ApiBaseResponse & { aiGuidance?: string }>('health/symptoms.php', fields)
   },
 
+  // Experimental Maternal ML Risk Assessment
+  predictMaternalRisk(
+    payload: MaternalMlPredictionRequest,
+  ): Promise<MaternalMlPredictionResponse> {
+    return apiPostJson<MaternalMlPredictionResponse>('ml_prediction/predict.php', payload)
+  },
+
   // Baby Development & Nutrition
   getBabyDevelopment(week = 24): Promise<ApiDataResponse<BabyDevelopmentData>> {
     return apiGet<ApiDataResponse<BabyDevelopmentData>>('baby/development.php', {
@@ -170,14 +179,27 @@ export const patientService = {
   },
 
   // Appointments
-  getAppointments(): Promise<ApiDataResponse<AppointmentBookingData>> {
-    return apiGet<ApiDataResponse<AppointmentBookingData>>('appointments/appointments.php')
+  getAppointments(params?: {
+    doctorId?: number
+    date?: string
+  }): Promise<ApiDataResponse<AppointmentBookingData>> {
+    const tzOffsetMinutes = -new Date().getTimezoneOffset()
+    return apiGet<ApiDataResponse<AppointmentBookingData>>('appointments/appointments.php', {
+      params: {
+        ...(params?.doctorId ? { doctor_id: params.doctorId } : {}),
+        ...(params?.date ? { date: params.date } : {}),
+        tzOffsetMinutes,
+      },
+    })
   },
 
   bookAppointment(
     fields: Record<string, string | number | boolean | null | undefined>,
   ): Promise<ApiBaseResponse> {
-    return apiPostForm<ApiBaseResponse>('appointments/appointments.php', fields)
+    return apiPostForm<ApiBaseResponse>('appointments/appointments.php', {
+      tzOffsetMinutes: -new Date().getTimezoneOffset(),
+      ...fields,
+    })
   },
 
   rescheduleAppointment(
@@ -189,6 +211,7 @@ export const patientService = {
       appointmentId,
       newDate,
       newTime,
+      tzOffsetMinutes: -new Date().getTimezoneOffset(),
     })
   },
 

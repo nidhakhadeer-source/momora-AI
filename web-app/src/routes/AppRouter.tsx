@@ -46,6 +46,10 @@ const HealthOverviewPage = lazyNamed(
   () => import('@/pages/patient/HealthOverviewPage'),
   'HealthOverviewPage',
 )
+const MaternalMlAssessmentPage = lazyNamed(
+  () => import('@/pages/patient/MaternalMlAssessmentPage'),
+  'MaternalMlAssessmentPage',
+)
 const BloodPressurePage = lazyNamed(
   () => import('@/pages/patient/BloodPressurePage'),
   'BloodPressurePage',
@@ -197,6 +201,7 @@ export function AppRouter() {
                 <Route path="/patient/dashboard" element={<PatientDashboardPage />} />
                 <Route path="/patient/pregnancy" element={<PregnancyDetailsPage />} />
                 <Route path="/patient/health" element={<HealthOverviewPage />} />
+                <Route path="/patient/ml-assessment" element={<MaternalMlAssessmentPage />} />
                 <Route path="/patient/blood-pressure" element={<BloodPressurePage />} />
                 <Route path="/patient/weight" element={<WeightTrackerPage />} />
                 <Route path="/patient/symptoms" element={<SymptomLoggerPage />} />

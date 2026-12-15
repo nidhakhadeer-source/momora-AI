@@ -35,6 +35,7 @@ export {
   BloodPressurePage,
   DoctorAdvicePage,
   HealthOverviewPage,
+  MaternalMlAssessmentPage,
   MedicationsPage,
   NutritionPlanPage,
   PatientDashboardPage,

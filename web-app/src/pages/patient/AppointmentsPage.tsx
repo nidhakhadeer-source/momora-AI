@@ -3,10 +3,8 @@ import {
   Calendar,
   CalendarPlus,
   Clock,
-  MapPin,
   RefreshCw,
   Stethoscope,
-  Video,
   XCircle,
 } from 'lucide-react'
 import {
@@ -24,8 +22,20 @@ import {
 } from '@/components'
 import { useToast } from '@/hooks'
 import { patientService } from '@/services'
-import type { AppointmentBookingData, UpcomingAppointmentItem } from '@/types'
+import type {
+  AppointmentBookingData,
+  AppointmentSlotItem,
+  UpcomingAppointmentItem,
+} from '@/types'
 import { cn, getErrorMessage, sanitizeDisplayText } from '@/utils'
+
+function getLocalTodayIso(): string {
+  const d = new Date()
+  const yyyy = d.getFullYear()
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
 
 function getNextDates(count = 5): { iso: string; dayOfWeek: string; dayOfMonth: number }[] {
   const result: { iso: string; dayOfWeek: string; dayOfMonth: number }[] = []
@@ -45,49 +55,80 @@ function getNextDates(count = 5): { iso: string; dayOfWeek: string; dayOfMonth: 
   return result
 }
 
+function resolveAvailableSlotSelection(
+  bookingData: AppointmentBookingData,
+  preferredTime?: string,
+): string {
+  const available = bookingData.slots
+    ? bookingData.slots.filter((s) => s.isAvailable).map((s) => s.time)
+    : bookingData.availableTimeSlots
+  if (preferredTime && available.includes(preferredTime)) {
+    return preferredTime
+  }
+  return available[0] ?? ''
+}
+
 export function AppointmentsPage() {
   const { showToast } = useToast()
 
   const [data, setData] = useState<AppointmentBookingData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isSlotsLoading, setIsSlotsLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const [dateChoices] = useState(() => getNextDates(5))
-  const [selectedDate, setSelectedDate] = useState(() => getNextDates(5)[2]?.iso || new Date().toISOString().slice(0, 10))
-  const [selectedTime, setSelectedTime] = useState('10:30')
-  const [isInPerson, setIsInPerson] = useState(true)
+  const [todayIso] = useState(() => getLocalTodayIso())
+  const [fallbackDates] = useState(() => getNextDates(5))
+  const [selectedDoctorId, setSelectedDoctorId] = useState<number | undefined>(undefined)
+  const [selectedDate, setSelectedDate] = useState<string>('')
+  const [selectedTime, setSelectedTime] = useState<string>('')
   const [isBooking, setIsBooking] = useState(false)
   const [bookingError, setBookingError] = useState<string | null>(null)
 
   const [rescheduleTarget, setRescheduleTarget] = useState<UpcomingAppointmentItem | null>(null)
   const [rescheduleDate, setRescheduleDate] = useState('')
   const [rescheduleTime, setRescheduleTime] = useState('')
+  const [rescheduleSlots, setRescheduleSlots] = useState<AppointmentSlotItem[]>([])
+  const [isRescheduleSlotsLoading, setIsRescheduleSlotsLoading] = useState(false)
   const [rescheduleError, setRescheduleError] = useState<string | null>(null)
   const [isRescheduling, setIsRescheduling] = useState(false)
 
   const [cancelTarget, setCancelTarget] = useState<UpcomingAppointmentItem | null>(null)
   const [isCancelling, setIsCancelling] = useState(false)
 
-  const refreshAppointments = useCallback(async (background = true) => {
-    if (background) setIsRefreshing(true)
-    else setIsLoading(true)
-    setErrorMessage(null)
+  const fetchBookingState = useCallback(
+    async (opts?: { doctorId?: number; date?: string; background?: boolean; slotOnly?: boolean }) => {
+      const background = opts?.background ?? true
+      const slotOnly = opts?.slotOnly ?? false
+      if (slotOnly) setIsSlotsLoading(true)
+      else if (background) setIsRefreshing(true)
+      else setIsLoading(true)
+      setErrorMessage(null)
 
-    try {
-      const response = await patientService.getAppointments()
-      if (response.success && response.data) {
-        setData(response.data)
-      } else {
-        throw new Error(response.message || 'Unable to load appointments.')
+      try {
+        const response = await patientService.getAppointments({
+          doctorId: opts?.doctorId,
+          date: opts?.date,
+        })
+        if (response.success && response.data) {
+          const nextData = response.data
+          setData(nextData)
+          setSelectedDoctorId(nextData.doctorId ?? opts?.doctorId)
+          setSelectedDate(nextData.selectedDate || opts?.date || todayIso)
+          setSelectedTime((prev) => resolveAvailableSlotSelection(nextData, prev))
+        } else {
+          throw new Error(response.message || 'Unable to load appointments.')
+        }
+      } catch (error) {
+        setErrorMessage(getErrorMessage(error, 'Failed to fetch appointment schedule.'))
+      } finally {
+        setIsLoading(false)
+        setIsRefreshing(false)
+        setIsSlotsLoading(false)
       }
-    } catch (error) {
-      setErrorMessage(getErrorMessage(error, 'Failed to fetch appointment schedule.'))
-    } finally {
-      setIsLoading(false)
-      setIsRefreshing(false)
-    }
-  }, [])
+    },
+    [todayIso],
+  )
 
   useEffect(() => {
     let active = true
@@ -96,10 +137,11 @@ export function AppointmentsPage() {
       .then((response) => {
         if (!active) return
         if (response.success && response.data) {
-          setData(response.data)
-          if (response.data.availableTimeSlots.length > 0) {
-            setSelectedTime(response.data.availableTimeSlots[1] || response.data.availableTimeSlots[0])
-          }
+          const nextData = response.data
+          setData(nextData)
+          setSelectedDoctorId(nextData.doctorId)
+          setSelectedDate(nextData.selectedDate || todayIso)
+          setSelectedTime(resolveAvailableSlotSelection(nextData))
           setErrorMessage(null)
         } else {
           setErrorMessage(response.message || 'Unable to load appointments.')
@@ -115,12 +157,58 @@ export function AppointmentsPage() {
     return () => {
       active = false
     }
+  }, [todayIso])
+
+  const loadRescheduleSlots = useCallback(async (doctorId: number | undefined, dateIso: string) => {
+    if (!dateIso) return
+    setIsRescheduleSlotsLoading(true)
+    setRescheduleError(null)
+    try {
+      const response = await patientService.getAppointments({ doctorId, date: dateIso })
+      if (response.success && response.data) {
+        const nextSlots: AppointmentSlotItem[] =
+          response.data.slots ??
+          response.data.availableTimeSlots.map((t) => ({
+            time: t,
+            endTime: t,
+            label: t,
+            rangeLabel: t,
+            durationMinutes: 30,
+            isBooked: false,
+            isPast: false,
+            isAvailable: true,
+            status: 'available',
+          }))
+        setRescheduleSlots(nextSlots)
+        const firstAvailable = nextSlots.find((s) => s.isAvailable)?.time ?? ''
+        setRescheduleTime((prev) =>
+          nextSlots.some((s) => s.isAvailable && s.time === prev) ? prev : firstAvailable,
+        )
+      }
+    } catch (error) {
+      setRescheduleError(getErrorMessage(error, 'Unable to load available slots for that date.'))
+    } finally {
+      setIsRescheduleSlotsLoading(false)
+    }
   }, [])
+
+  const handleDoctorChange = (nextDoctorId: number) => {
+    setBookingError(null)
+    setSelectedDoctorId(nextDoctorId)
+    void fetchBookingState({ doctorId: nextDoctorId, slotOnly: true })
+  }
+
+  const handleDateChange = (nextDateIso: string) => {
+    if (!nextDateIso) return
+    setBookingError(null)
+    setSelectedDate(nextDateIso)
+    void fetchBookingState({ doctorId: selectedDoctorId, date: nextDateIso, slotOnly: true })
+  }
 
   const handleBook = async (event: FormEvent) => {
     event.preventDefault()
     if (!selectedDate || !selectedTime) {
-      setBookingError('Choose both a consultation date and time slot.')
+      setBookingError('No 30-minute slot is selected or available for this date.')
       return
     }
     setBookingError(null)
@@ -128,41 +216,46 @@ export function AppointmentsPage() {
 
     try {
       const response = await patientService.bookAppointment({
+        doctorId: selectedDoctorId,
         doctorName: data?.doctorName || 'Dr Amelia Chen',
         dateText: selectedDate,
         timeText: selectedTime,
-        isInPerson: isInPerson ? 1 : 0,
+        isInPerson: 1,
         status: 'Confirmed',
       })
       if (response.success) {
-        await refreshAppointments(true)
+        const bookedMins = selectedSlotObj?.durationMinutes ?? slotDuration
+        await fetchBookingState({ doctorId: selectedDoctorId, date: selectedDate, background: true })
         showToast({
           tone: 'success',
           title: 'Appointment booked',
-          description: `Confirmed for ${selectedDate} at ${selectedTime}.`,
+          description: `Confirmed ${bookedMins}-minute visit for ${selectedDate} at ${selectedTime}.`,
         })
       } else {
         setBookingError(response.message || 'Could not book appointment.')
       }
     } catch (error) {
       setBookingError(getErrorMessage(error, 'Failed to book appointment.'))
+      await fetchBookingState({ doctorId: selectedDoctorId, date: selectedDate, slotOnly: true })
     } finally {
       setIsBooking(false)
     }
   }
 
   const openReschedule = (appt: UpcomingAppointmentItem) => {
+    const initialDate = appt.appointmentDate || selectedDate || todayIso
     setRescheduleTarget(appt)
-    setRescheduleDate(appt.appointmentDate || selectedDate)
-    setRescheduleTime(appt.appointmentTime || '10:30')
+    setRescheduleDate(initialDate)
+    setRescheduleTime(appt.appointmentTime || '')
     setRescheduleError(null)
+    void loadRescheduleSlots(appt.doctorId ?? selectedDoctorId, initialDate)
   }
 
   const handleReschedule = async (event: FormEvent) => {
     event.preventDefault()
     if (!rescheduleTarget) return
     if (!rescheduleDate || !rescheduleTime) {
-      setRescheduleError('Select a new date and time.')
+      setRescheduleError('Select a date and an available 30-minute slot.')
       return
     }
     setRescheduleError(null)
@@ -176,7 +269,7 @@ export function AppointmentsPage() {
       )
       if (response.success) {
         setRescheduleTarget(null)
-        await refreshAppointments(true)
+        await fetchBookingState({ doctorId: selectedDoctorId, date: selectedDate, background: true })
         showToast({
           tone: 'success',
           title: 'Appointment rescheduled',
@@ -187,6 +280,7 @@ export function AppointmentsPage() {
       }
     } catch (error) {
       setRescheduleError(getErrorMessage(error, 'Failed to reschedule appointment.'))
+      await loadRescheduleSlots(rescheduleTarget.doctorId ?? selectedDoctorId, rescheduleDate)
     } finally {
       setIsRescheduling(false)
     }
@@ -199,11 +293,11 @@ export function AppointmentsPage() {
       const response = await patientService.cancelAppointment(cancelTarget.id)
       if (response.success) {
         setCancelTarget(null)
-        await refreshAppointments(true)
+        await fetchBookingState({ doctorId: selectedDoctorId, date: selectedDate, background: true })
         showToast({
           tone: 'info',
           title: 'Appointment cancelled',
-          description: 'Your clinician has been notified of the cancellation.',
+          description: 'The appointment slot has been released and your clinician was notified.',
         })
       } else {
         showToast({
@@ -227,9 +321,40 @@ export function AppointmentsPage() {
     return <DashboardSkeleton />
   }
 
-  const timeSlots = data?.availableTimeSlots.length
-    ? data.availableTimeSlots
-    : ['09:00', '10:30', '14:00']
+  const dateChoices =
+    data?.availableDates && data.availableDates.length > 0
+      ? data.availableDates.map((d, idx) => ({
+          iso: d.date || fallbackDates[idx]?.iso || todayIso,
+          dayOfWeek: d.dayOfWeek,
+          dayOfMonth: d.dayOfMonth,
+          availableCount: d.availableCount,
+        }))
+      : fallbackDates.map((d) => ({ ...d, availableCount: undefined }))
+
+  const slotDuration =
+    (data?.slotDurationMinutes && data.slotDurationMinutes > 0 ? data.slotDurationMinutes : 0) ||
+    data?.slots?.[0]?.durationMinutes ||
+    30
+
+  const allSlots: AppointmentSlotItem[] =
+    data?.slots ??
+    (data?.availableTimeSlots ?? []).map((t) => ({
+      time: t,
+      endTime: t,
+      label: t,
+      rangeLabel: t,
+      durationMinutes: slotDuration,
+      isBooked: false,
+      isPast: false,
+      isAvailable: true,
+      status: 'available',
+    }))
+
+  const visibleScheduleSlots = allSlots.filter((s) => !s.isPast)
+  const bookableSlots = visibleScheduleSlots.filter((s) => s.isAvailable)
+  const hasAvailableSlots = bookableSlots.length > 0
+  const selectedSlotObj = bookableSlots.find((s) => s.time === selectedTime) ?? null
+  const doctors = data?.doctors ?? []
   const upcoming = data?.upcomingAppointments ?? []
 
   return (
@@ -237,13 +362,15 @@ export function AppointmentsPage() {
       <PageHeader
         eyebrow={data?.monthTitle || 'Appointments'}
         title="Appointments Calendar"
-        subtitle="Schedule in-person or video antenatal checkups with your assigned care clinician."
+        subtitle="Schedule in-person or video antenatal checkups based on real-time doctor availability."
         actions={
           <Button
             variant="secondary"
             size="sm"
             leftIcon={<RefreshCw className={cn('h-4 w-4', isRefreshing && 'animate-spin')} />}
-            onClick={() => void refreshAppointments(true)}
+            onClick={() =>
+              void fetchBookingState({ doctorId: selectedDoctorId, date: selectedDate, background: true })
+            }
             disabled={isRefreshing}
           >
             Refresh
@@ -252,7 +379,12 @@ export function AppointmentsPage() {
       />
 
       {errorMessage && (
-        <ErrorBanner message={errorMessage} onRetry={() => void refreshAppointments(true)} />
+        <ErrorBanner
+          message={errorMessage}
+          onRetry={() =>
+            void fetchBookingState({ doctorId: selectedDoctorId, date: selectedDate, background: true })
+          }
+        />
       )}
 
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1.2fr]">
@@ -260,36 +392,64 @@ export function AppointmentsPage() {
         <Card>
           <CardHeader
             title="Book New Visit"
-            subtitle="Pick a date, preferred slot, and visit mode"
+            subtitle={`Pick a doctor, consultation date, and an available ${slotDuration}-minute slot`}
           />
 
           <form onSubmit={(e) => void handleBook(e)} className="space-y-5">
-            <div className="flex items-center gap-3 rounded-xl border border-momora-border-subtle bg-momora-surface-subtle/60 p-3.5 dark:border-[#342a3d] dark:bg-[#241e2c]">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-momora-lavender-bg text-momora-purple dark:bg-[#31233e] dark:text-[#d4b3dc]">
-                <Stethoscope className="h-5 w-5" />
+            <div className="space-y-3 rounded-xl border border-momora-border-subtle bg-momora-surface-subtle/60 p-3.5 dark:border-[#342a3d] dark:bg-[#241e2c]">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-momora-lavender-bg text-momora-purple dark:bg-[#31233e] dark:text-[#d4b3dc]">
+                    <Stethoscope className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-momora-purple-text dark:text-[#ede7ef]">
+                      {data?.doctorName || 'Assigned Doctor'}
+                    </p>
+                    <p className="text-xs text-momora-muted dark:text-[#b4a7be]">
+                      {sanitizeDisplayText(data?.doctorSpecialty, 'Obstetrics & Maternity Care')}
+                    </p>
+                  </div>
+                </div>
+                <Badge tone="purple">{slotDuration} min slots</Badge>
               </div>
-              <div>
-                <p className="text-sm font-bold text-momora-purple-text dark:text-[#ede7ef]">
-                  {data?.doctorName || 'Assigned Doctor'}
-                </p>
-                <p className="text-xs text-momora-muted dark:text-[#b4a7be]">
-                  {sanitizeDisplayText(data?.doctorSpecialty, 'Obstetrics & Maternity Care')}
-                </p>
-              </div>
+
+              {doctors.length > 1 && (
+                <div>
+                  <label
+                    htmlFor="doctor-select"
+                    className="mb-1 block text-[11px] font-semibold text-momora-subtitle dark:text-[#c7bccd]"
+                  >
+                    Select Doctor
+                  </label>
+                  <select
+                    id="doctor-select"
+                    value={selectedDoctorId ?? ''}
+                    onChange={(e) => handleDoctorChange(Number(e.target.value))}
+                    className="w-full rounded-xl border border-momora-border bg-white px-3 py-2 text-xs font-semibold text-momora-purple-text focus:outline-none dark:border-[#3d3245] dark:bg-[#1f1a24] dark:text-[#ede7ef]"
+                  >
+                    {doctors.map((doc) => (
+                      <option key={doc.id} value={doc.id}>
+                        {doc.name} · {doc.specialty}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <div>
               <p className="mb-2 text-xs font-semibold text-momora-subtitle dark:text-[#c7bccd]">
                 Quick Date Selection
               </p>
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
                 {dateChoices.map((d) => {
                   const active = selectedDate === d.iso
                   return (
                     <button
                       key={d.iso}
                       type="button"
-                      onClick={() => setSelectedDate(d.iso)}
+                      onClick={() => handleDateChange(d.iso)}
                       className={cn(
                         'flex flex-col items-center rounded-xl border py-2.5 text-xs transition',
                         active
@@ -310,74 +470,76 @@ export function AppointmentsPage() {
                 label="Or Choose Specific Date"
                 type="date"
                 value={selectedDate}
-                min={dateChoices[0]?.iso}
-                onChange={(e) => setSelectedDate(e.target.value)}
+                min={todayIso}
+                onChange={(e) => handleDateChange(e.target.value)}
                 required
               />
-              <Input
-                label="Preferred Time"
-                type="time"
-                value={selectedTime}
-                onChange={(e) => setSelectedTime(e.target.value)}
-                required
-              />
-            </div>
-
-            <div>
-              <p className="mb-2 text-xs font-semibold text-momora-subtitle dark:text-[#c7bccd]">
-                Suggested Clinic Slots
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {timeSlots.map((slot) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    onClick={() => setSelectedTime(slot)}
-                    className={cn(
-                      'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition',
-                      selectedTime === slot
-                        ? 'border-momora-purple bg-momora-lavender-bg text-momora-purple-dark dark:border-[#d4b3dc] dark:bg-[#3b2745] dark:text-[#f1e7f5]'
-                        : 'border-momora-border-subtle bg-white text-momora-muted dark:border-[#3d3245] dark:bg-[#241e2c] dark:text-[#b4a7be]',
-                    )}
-                  >
-                    {slot}
-                  </button>
-                ))}
+              <div>
+                <p className="mb-1.5 block text-xs font-semibold tracking-wide text-momora-subtitle dark:text-[#c7bccd]">
+                  Selected Slot ({slotDuration} min)
+                </p>
+                <div className="flex h-11 items-center rounded-xl border border-momora-border bg-momora-surface-subtle/60 px-3.5 text-sm font-semibold text-momora-purple-text dark:border-[#3d3245] dark:bg-[#1f1a24] dark:text-[#ede7ef]">
+                  {selectedSlotObj ? selectedSlotObj.rangeLabel : 'No slot selected'}
+                </div>
               </div>
             </div>
 
             <div>
-              <p className="mb-2 text-xs font-semibold text-momora-subtitle dark:text-[#c7bccd]">
-                Visit Mode
-              </p>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsInPerson(true)}
-                  className={cn(
-                    'flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-semibold transition',
-                    isInPerson
-                      ? 'border-momora-purple bg-momora-lavender-bg text-momora-purple-dark dark:border-[#d4b3dc] dark:bg-[#3b2745] dark:text-[#f1e7f5]'
-                      : 'border-momora-border-subtle bg-white text-momora-muted dark:border-[#3d3245] dark:bg-[#241e2c] dark:text-[#b4a7be]',
-                  )}
-                >
-                  <MapPin className="h-3.5 w-3.5" />
-                  In-person Clinic
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsInPerson(false)}
-                  className={cn(
-                    'flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-semibold transition',
-                    !isInPerson
-                      ? 'border-momora-purple bg-momora-lavender-bg text-momora-purple-dark dark:border-[#d4b3dc] dark:bg-[#3b2745] dark:text-[#f1e7f5]'
-                      : 'border-momora-border-subtle bg-white text-momora-muted dark:border-[#3d3245] dark:bg-[#241e2c] dark:text-[#b4a7be]',
-                  )}
-                >
-                  <Video className="h-3.5 w-3.5" />
-                  Video Consultation
-                </button>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-semibold text-momora-subtitle dark:text-[#c7bccd]">
+                  Available {slotDuration}-Minute Slots
+                </p>
+                <span className="text-[11px] font-medium text-momora-muted dark:text-[#b4a7be]">
+                  {bookableSlots.length} available
+                </span>
               </div>
+
+              {isSlotsLoading ? (
+                <div className="rounded-xl border border-momora-border-subtle bg-momora-surface-subtle/50 p-4 text-center text-xs text-momora-muted dark:border-[#342a3d] dark:bg-[#241e2c]">
+                  Loading available slots...
+                </div>
+              ) : !hasAvailableSlots ? (
+                <div className="rounded-xl border border-momora-border-subtle bg-momora-surface-subtle/50 p-4 text-center dark:border-[#342a3d] dark:bg-[#241e2c]">
+                  <p className="text-sm font-semibold text-momora-purple-text dark:text-[#ede7ef]">
+                    No Slots Available
+                  </p>
+                  <p className="mt-1 text-xs text-momora-muted dark:text-[#b4a7be]">
+                    All scheduled slots for this doctor on {selectedDate} are booked or unavailable. Please choose another date.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {visibleScheduleSlots.map((slot) => {
+                    const isSelected = slot.isAvailable && selectedTime === slot.time
+                    return (
+                      <button
+                        key={slot.time}
+                        type="button"
+                        disabled={!slot.isAvailable}
+                        onClick={() => {
+                          if (slot.isAvailable) {
+                            setSelectedTime(slot.time)
+                            setBookingError(null)
+                          }
+                        }}
+                        className={cn(
+                          'flex flex-col items-center justify-center rounded-xl border px-3 py-2 text-xs font-semibold transition',
+                          !slot.isAvailable
+                            ? 'cursor-not-allowed border-momora-border-subtle/70 bg-momora-surface-subtle/60 text-momora-muted/60 line-through dark:border-[#2e2536] dark:bg-[#1a1620] dark:text-[#7c7087]'
+                            : isSelected
+                              ? 'border-momora-purple bg-momora-lavender-bg text-momora-purple-dark dark:border-[#d4b3dc] dark:bg-[#3b2745] dark:text-[#f1e7f5]'
+                              : 'border-momora-border-subtle bg-white text-momora-purple-text hover:border-momora-purple/40 dark:border-[#3d3245] dark:bg-[#241e2c] dark:text-[#ede7ef]',
+                        )}
+                      >
+                        <span>{slot.label}</span>
+                        <span className="mt-0.5 text-[10px] font-medium opacity-75">
+                          {slot.isBooked ? 'Booked' : `${slot.time}–${slot.endTime}`}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </div>
 
             {bookingError && <ErrorBanner message={bookingError} />}
@@ -385,6 +547,7 @@ export function AppointmentsPage() {
             <Button
               type="submit"
               fullWidth
+              disabled={!hasAvailableSlots || !selectedTime || isSlotsLoading}
               isLoading={isBooking}
               leftIcon={isBooking ? undefined : <CalendarPlus className="h-4 w-4" />}
             >
@@ -487,29 +650,77 @@ export function AppointmentsPage() {
         }
       >
         <form onSubmit={(e) => void handleReschedule(e)} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Input
-              label="New Date"
-              type="date"
-              min={dateChoices[0]?.iso}
-              value={rescheduleDate}
-              onChange={(e) => setRescheduleDate(e.target.value)}
-              required
-            />
-            <Input
-              label="New Time"
-              type="time"
-              value={rescheduleTime}
-              onChange={(e) => setRescheduleTime(e.target.value)}
-              required
-            />
+          <Input
+            label="New Date"
+            type="date"
+            min={todayIso}
+            value={rescheduleDate}
+            onChange={(e) => {
+              const nextDate = e.target.value
+              setRescheduleDate(nextDate)
+              void loadRescheduleSlots(
+                rescheduleTarget?.doctorId ?? selectedDoctorId,
+                nextDate,
+              )
+            }}
+            required
+          />
+
+          <div>
+            <p className="mb-2 text-xs font-semibold text-momora-subtitle dark:text-[#c7bccd]">
+              Available Slots
+            </p>
+            {isRescheduleSlotsLoading ? (
+              <p className="text-xs text-momora-muted">Loading available slots...</p>
+            ) : rescheduleSlots.filter((s) => s.isAvailable).length === 0 ? (
+              <div className="rounded-xl border border-momora-border-subtle bg-momora-surface-subtle/60 p-3 text-center text-xs font-semibold text-momora-purple-text dark:border-[#342a3d] dark:bg-[#241e2c] dark:text-[#ede7ef]">
+                No Slots Available
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {rescheduleSlots
+                  .filter((s) => !s.isPast)
+                  .map((slot) => {
+                    const active = slot.isAvailable && rescheduleTime === slot.time
+                    return (
+                      <button
+                        key={slot.time}
+                        type="button"
+                        disabled={!slot.isAvailable}
+                        onClick={() => {
+                          if (slot.isAvailable) {
+                            setRescheduleTime(slot.time)
+                            setRescheduleError(null)
+                          }
+                        }}
+                        className={cn(
+                          'rounded-xl border px-2.5 py-2 text-xs font-semibold transition',
+                          !slot.isAvailable
+                            ? 'cursor-not-allowed border-momora-border-subtle/70 bg-momora-surface-subtle/60 text-momora-muted/60 line-through dark:border-[#2e2536] dark:bg-[#1a1620]'
+                            : active
+                              ? 'border-momora-purple bg-momora-lavender-bg text-momora-purple-dark dark:border-[#d4b3dc] dark:bg-[#3b2745] dark:text-[#f1e7f5]'
+                              : 'border-momora-border-subtle bg-white text-momora-purple-text hover:border-momora-purple/40 dark:border-[#3d3245] dark:bg-[#241e2c] dark:text-[#ede7ef]',
+                        )}
+                      >
+                        {slot.label}
+                        {slot.isBooked ? ' (Booked)' : ''}
+                      </button>
+                    )
+                  })}
+              </div>
+            )}
           </div>
+
           {rescheduleError && <ErrorBanner message={rescheduleError} />}
           <div className="flex justify-end gap-2.5 pt-2">
             <Button type="button" variant="secondary" onClick={() => setRescheduleTarget(null)}>
               Keep Original
             </Button>
-            <Button type="submit" isLoading={isRescheduling}>
+            <Button
+              type="submit"
+              disabled={!rescheduleTime || isRescheduleSlotsLoading}
+              isLoading={isRescheduling}
+            >
               Confirm New Time
             </Button>
           </div>
@@ -523,7 +734,7 @@ export function AppointmentsPage() {
         title="Cancel this appointment?"
         description={
           cancelTarget
-            ? `Your ${cancelTarget.formattedDate} visit at ${cancelTarget.appointmentTime} will be cancelled.`
+            ? `Your ${cancelTarget.formattedDate} visit at ${cancelTarget.appointmentTime} will be cancelled and its slot will be released.`
             : ''
         }
         confirmLabel="Cancel Appointment"

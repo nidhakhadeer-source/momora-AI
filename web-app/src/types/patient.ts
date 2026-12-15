@@ -193,9 +193,31 @@ export interface MedicationReminderData {
 }
 
 export interface CalendarDateItem {
+  date?: string
+  weekday?: string
   dayOfWeek: string
   dayOfMonth: number
+  availableCount?: number
   isSelected: boolean
+}
+
+export interface AppointmentSlotItem {
+  time: string
+  endTime: string
+  label: string
+  rangeLabel: string
+  durationMinutes: number
+  isBooked: boolean
+  isPast: boolean
+  isAvailable: boolean
+  status: 'available' | 'booked' | 'past' | string
+}
+
+export interface BookingDoctorItem {
+  id: number
+  name: string
+  specialty: string
+  clinic?: string
 }
 
 export interface UpcomingAppointmentItem {
@@ -212,11 +234,19 @@ export interface UpcomingAppointmentItem {
 }
 
 export interface AppointmentBookingData {
+  doctorId?: number
+  assignedDoctorId?: number
   doctorName: string
   doctorSpecialty: string
+  doctors?: BookingDoctorItem[]
   monthTitle: string
+  selectedDate?: string
+  slotDurationMinutes?: number
   availableDates: CalendarDateItem[]
   availableTimeSlots: string[]
+  slots?: AppointmentSlotItem[]
+  totalScheduledSlots?: number
+  availableCount?: number
   defaultType: string
   defaultLocationNotes: string
   upcomingAppointments: UpcomingAppointmentItem[]
@@ -304,4 +334,21 @@ export interface PatientAdviceItem {
   subject: string
   adviceText: string
   createdAt: string
+}
+
+export interface MaternalMlPredictionRequest {
+  age: number
+  systolic_bp: number
+  diastolic_bp: number
+  blood_sugar: number
+  body_temp: number
+  heart_rate: number
+}
+
+export interface MaternalMlPredictionResponse {
+  success: boolean
+  model: string
+  estimated_category: string
+  probabilities: Record<string, number>
+  notice?: string
 }
