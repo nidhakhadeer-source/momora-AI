@@ -56,7 +56,7 @@ const SUITE_MAP = {
   },
   performance: {
     files: ['tests/performance/**/*.test.js'],
-    services: ['php'],
+    services: ['php', 'web'],
   },
   accessibility: {
     files: ['tests/accessibility/**/*.test.js'],

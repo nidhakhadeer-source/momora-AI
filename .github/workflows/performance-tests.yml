@@ -60,12 +60,9 @@ jobs:
           cp testing/.env.example testing/.env
           npm --prefix testing run setup
 
-      - name: Start Isolated Vite Web Server & Run Autocannon Suite
+      - name: Run Autocannon & Endpoint Performance Suite
         working-directory: testing
-        run: |
-          nohup npm --prefix ../web-app run dev -- --host 127.0.0.1 --port 5175 --strictPort > vite-perf.log 2>&1 &
-          sleep 4
-          npm run test:performance
+        run: npm run test:performance
 
       - name: Generate Excel Performance Workbook
         working-directory: testing
