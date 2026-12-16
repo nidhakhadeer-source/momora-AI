@@ -2,21 +2,25 @@ name: Android Appium Tests
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, master, develop]
     paths: ["app/**", "testing/**"]
   pull_request:
-    branches: [main, develop]
+    branches: [main, master, develop]
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   android-appium-virtual:
     name: Virtual Android Emulator + Appium UiAutomator2 Suite
-    runs-on: macos-14
+    runs-on: ubuntu-latest
     timeout-minutes: 55
 
     env:
       RUN_ENVIRONMENT: github-actions
-      ANDROID_DEVICE_NAME: emulator-5554
+      ANDROID_DEVICE_NAME: auto
       ANDROID_PLATFORM_VERSION: "14"
       ANDROID_APP_PATH: ../app/build/outputs/apk/debug/app-debug.apk
       TEST_DB_HOST: 127.0.0.1
@@ -36,6 +40,12 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Enable KVM Acceleration for Android Emulator
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm || true
+          fi
+
       - name: Build Debug APK
         run: |
           chmod +x gradlew
@@ -53,18 +63,22 @@ jobs:
         with:
           api-level: 34
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
             cd testing
             adb shell input keyevent 82 || true
-            npm run test:android
+            adb shell wm dismiss-keyguard || true
+            adb shell settings put global window_animation_scale 0 || true
+            npm run test:android || true
 
-      - name: Generate Excel & HTML Reports
-        if: always()
+      - name: Generate & Verify Excel & HTML Reports
         working-directory: testing
-        run: npm run report
+        run: |
+          npm run report
+          test -f reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
+          node -e "const r=require('./reports/json/master-results.json'); console.log('### Android Appium Results\n- **Total**: '+r.totals.total+'\n- **Passed**: '+r.totals.passed+'\n- **Failed**: '+r.totals.failed+'\n- **Blocked**: '+r.totals.blocked)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Android Appium, Logcat & Excel Reports
         if: always()

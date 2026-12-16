@@ -5,6 +5,10 @@ on:
     - cron: "0 1 * * *"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   full-linux-regression:
     name: All Backend, DB, Web, Security, Perf, AI & Accessibility Suites
@@ -34,6 +38,9 @@ jobs:
       TEST_DB_PASSWORD: root
       PHP_SOURCE_DIR: ../backend/php-api
       WEB_SOURCE_DIR: ../web-app
+      PHP_BIN: php
+      MYSQL_BIN: mysql
+      MYSQLDUMP_BIN: mysqldump
       HEADLESS: "true"
 
     steps:
@@ -45,11 +52,11 @@ jobs:
         with:
           php-version: "8.2"
           extensions: pdo_mysql, mysqli, mbstring, curl, json
+          tools: none
       - uses: browser-actions/setup-chrome@latest
 
       - name: Install Dependencies & Setup Isolated Database
         run: |
-          sudo apt-get update && sudo apt-get install -y mariadb-client
           npm --prefix web-app ci
           npm --prefix testing ci
           cp testing/.env.example testing/.env
@@ -59,22 +66,23 @@ jobs:
       - name: Execute Non-Android Regression Suites (Continue on Failures to Capture Full Matrix)
         working-directory: testing
         run: |
-          npm run test:database || true
+          npm run test:database
           npm run test:api || true
           npm run test:auth || true
-          npm run test:validation || true
+          npm run test:validation
           npm run test:integration || true
           npm run test:security || true
-          npm run test:reliability || true
+          npm run test:reliability
           npm run test:ai || true
-          npm run test:performance || true
+          npm run test:performance
           npm run test:accessibility || true
           npm run test:web || true
 
       - name: Build Consolidated Master Excel & HTML Reports
-        if: always()
         working-directory: testing
-        run: npm run report
+        run: |
+          npm run report
+          test -f reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
 
       - name: Upload Linux Suites JSON for Consolidation
         if: always()
@@ -94,8 +102,14 @@ jobs:
 
   virtual-android-regression:
     name: Virtual Android Emulator Appium Regression
-    runs-on: macos-14
+    runs-on: ubuntu-latest
     timeout-minutes: 55
+
+    env:
+      RUN_ENVIRONMENT: github-actions
+      ANDROID_DEVICE_NAME: auto
+      ANDROID_PLATFORM_VERSION: "14"
+      ANDROID_APP_PATH: ../app/build/outputs/apk/debug/app-debug.apk
 
     steps:
       - uses: actions/checkout@v4
@@ -106,6 +120,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+
+      - name: Enable KVM Acceleration for Android Emulator
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm || true
+          fi
 
       - name: Assemble Debug APK
         run: |
@@ -124,18 +144,21 @@ jobs:
         with:
           api-level: 34
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
             cd testing
             adb shell input keyevent 82 || true
+            adb shell wm dismiss-keyguard || true
+            adb shell settings put global window_animation_scale 0 || true
             npm run test:android || true
 
       - name: Generate Android Suite Excel
-        if: always()
         working-directory: testing
-        run: npm run report
+        run: |
+          npm run report
+          test -f reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
 
       - name: Upload Android Suite JSON & Excel
         if: always()
@@ -180,11 +203,12 @@ jobs:
           find ../downloaded-artifacts -name "perf-metrics.json" -exec cp {} reports/performance/ \; || true
           find ../downloaded-artifacts -name "security-findings.json" -exec cp {} reports/security/ \; || true
           npm run report
+          test -f reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
 
       - name: Publish Step Summary
         working-directory: testing
         run: |
-          node -e "const r=require('./reports/json/master-results.json'); console.log('## Momora AI CI Regression Master Summary\n- **Total Cases**: '+r.totals.total+'\n- **Passed**: '+r.totals.passed+'\n- **Failed**: '+r.totals.failed+'\n- **Blocked**: '+r.totals.blocked+'\n- **Pass Rate**: '+r.totals.passPercentage+'%')" >> "$GITHUB_STEP_SUMMARY" || true
+          node -e "const r=require('./reports/json/master-results.json'); console.log('## Momora AI CI Regression Master Summary\n- **Total Cases**: '+r.totals.total+'\n- **Passed**: '+r.totals.passed+'\n- **Failed**: '+r.totals.failed+'\n- **Blocked**: '+r.totals.blocked+'\n- **Pass Rate**: '+r.totals.passPercentage+'%')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Final Master Excel & HTML Package
         uses: actions/upload-artifact@v4

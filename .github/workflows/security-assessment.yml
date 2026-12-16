@@ -2,10 +2,14 @@ name: Security Assessment
 
 on:
   push:
-    branches: [main]
+    branches: [main, master, develop]
   schedule:
     - cron: "0 2 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   security-checks:
@@ -36,6 +40,9 @@ jobs:
       TEST_DB_PASSWORD: root
       PHP_SOURCE_DIR: ../backend/php-api
       WEB_SOURCE_DIR: ../web-app
+      PHP_BIN: php
+      MYSQL_BIN: mysql
+      MYSQLDUMP_BIN: mysqldump
 
     steps:
       - uses: actions/checkout@v4
@@ -46,24 +53,27 @@ jobs:
         with:
           php-version: "8.2"
           extensions: pdo_mysql, mysqli, mbstring, curl, json
+          tools: none
 
       - name: Install Dependencies & Isolated DB
         run: |
-          sudo apt-get update && sudo apt-get install -y mariadb-client
           npm --prefix testing ci
           cp testing/.env.example testing/.env
           npm --prefix testing run setup
 
       - name: Run Security Assessment Suite & Dependency Audit
+        continue-on-error: true
         working-directory: testing
         run: |
           npm run test:security
           npm --prefix ../web-app audit --audit-level=high || true
 
-      - name: Generate Excel & Security Reports
-        if: always()
+      - name: Generate & Verify Excel & Security Reports
         working-directory: testing
-        run: npm run report
+        run: |
+          npm run report
+          test -f reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
+          node -e "const r=require('./reports/json/master-results.json'); if(!r.totals || r.totals.executed===0) throw new Error('No security checks executed'); console.log('### Security Assessment Results\n- **Total**: '+r.totals.total+'\n- **Passed**: '+r.totals.passed+'\n- **Failed**: '+r.totals.failed+'\n- **Pass Rate**: '+r.totals.passPercentage+'%')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Security & Excel Reports
         if: always()

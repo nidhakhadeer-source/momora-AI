@@ -30,9 +30,24 @@ jobs:
           cp .env.example .env
           npm ci
 
-      - name: Verify Coverage & Generate Consolidated Excel
+      - name: Download Triggering Workflow Artifacts (if workflow_run)
+        if: ${{ github.event_name == 'workflow_run' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: downloaded-artifacts
+
+      - name: Merge Triggered JSON & Generate Consolidated Excel
         working-directory: testing
         run: |
+          mkdir -p reports/json/suites reports/performance reports/security
+          if [ -d ../downloaded-artifacts ]; then
+            find ../downloaded-artifacts -name "*.json" -path "*/suites/*" -exec cp {} reports/json/suites/ \; || true
+            find ../downloaded-artifacts -name "perf-metrics.json" -exec cp {} reports/performance/ \; || true
+            find ../downloaded-artifacts -name "security-findings.json" -exec cp {} reports/security/ \; || true
+          fi
           npm run verify:coverage
           npm run report
 

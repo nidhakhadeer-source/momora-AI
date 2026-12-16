@@ -5,6 +5,10 @@ on:
   schedule:
     - cron: "0 3 * * 0"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   autocannon-benchmarks:
     name: API, Database & SPA Concurrency Benchmarks
@@ -34,6 +38,9 @@ jobs:
       TEST_DB_PASSWORD: root
       PHP_SOURCE_DIR: ../backend/php-api
       WEB_SOURCE_DIR: ../web-app
+      PHP_BIN: php
+      MYSQL_BIN: mysql
+      MYSQLDUMP_BIN: mysqldump
 
     steps:
       - uses: actions/checkout@v4
@@ -44,10 +51,10 @@ jobs:
         with:
           php-version: "8.2"
           extensions: pdo_mysql, mysqli, mbstring, curl, json
+          tools: none
 
       - name: Setup Web, Testing & Isolated Database
         run: |
-          sudo apt-get update && sudo apt-get install -y mariadb-client
           npm --prefix web-app ci
           npm --prefix testing ci
           cp testing/.env.example testing/.env
@@ -61,9 +68,10 @@ jobs:
           npm run test:performance
 
       - name: Generate Excel Performance Workbook
-        if: always()
         working-directory: testing
-        run: npm run report
+        run: |
+          npm run report
+          test -f reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
 
       - name: Upload Performance Metrics & Excel Report
         if: always()

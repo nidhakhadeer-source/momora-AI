@@ -66,12 +66,23 @@ const config = {
   testTimeout: Number(process.env.TEST_TIMEOUT || 30000),
   browser: (process.env.BROWSER || 'chrome').toLowerCase(),
   headless: String(process.env.HEADLESS || 'true').toLowerCase() === 'true',
-  phpBin: process.env.PHP_BIN || 'php',
-  mysqlBin: process.env.MYSQL_BIN || 'mysql',
-  mysqldumpBin: process.env.MYSQLDUMP_BIN || 'mysqldump',
+  phpBin: resolveBinary(process.env.PHP_BIN, 'php'),
+  mysqlBin: resolveBinary(process.env.MYSQL_BIN, 'mysql'),
+  mysqldumpBin: resolveBinary(process.env.MYSQLDUMP_BIN, 'mysqldump'),
   mlHealthUrl: process.env.ML_HEALTH_URL || 'http://127.0.0.1:8001/health',
   aiServiceUrl: process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000',
   runEnvironment: process.env.RUN_ENVIRONMENT || 'local',
+}
+
+function resolveBinary(configured, fallbackCmd) {
+  if (!configured) return fallbackCmd
+  if (process.platform !== 'win32' && /^[a-zA-Z]:/.test(configured)) {
+    return fallbackCmd
+  }
+  if ((configured.includes('/') || configured.includes('\\')) && !fs.existsSync(configured)) {
+    return fallbackCmd
+  }
+  return configured
 }
 
 function assertIsolatedTestEnvironment() {

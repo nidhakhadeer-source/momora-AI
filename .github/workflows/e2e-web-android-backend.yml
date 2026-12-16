@@ -7,6 +7,10 @@ on:
     branches: [main, master, develop]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend-e2e:
     name: Backend PHP + MariaDB + API + Security + Perf E2E
@@ -35,6 +39,10 @@ jobs:
       TEST_DB_USER: root
       TEST_DB_PASSWORD: root
       PHP_SOURCE_DIR: ../backend/php-api
+      WEB_SOURCE_DIR: ../web-app
+      PHP_BIN: php
+      MYSQL_BIN: mysql
+      MYSQLDUMP_BIN: mysqldump
 
     steps:
       - uses: actions/checkout@v4
@@ -45,10 +53,10 @@ jobs:
         with:
           php-version: "8.2"
           extensions: pdo_mysql, mysqli, mbstring, curl, json
+          tools: none
 
       - name: Install Testing Dependencies & Seed Test DB
         run: |
-          sudo apt-get update && sudo apt-get install -y mariadb-client
           npm --prefix testing ci
           cp testing/.env.example testing/.env
           npm --prefix testing run setup
@@ -57,15 +65,15 @@ jobs:
       - name: Run Backend, Database, Integration, Auth, Security, Performance & Reliability Suites
         working-directory: testing
         run: |
-          npm run test:database || true
+          npm run test:database
           npm run test:api || true
           npm run test:auth || true
-          npm run test:validation || true
+          npm run test:validation
           npm run test:integration || true
           npm run test:security || true
-          npm run test:reliability || true
+          npm run test:reliability
           npm run test:ai || true
-          npm run test:performance || true
+          npm run test:performance
           npm run report
 
       - name: Upload Backend Suite Results
@@ -108,6 +116,9 @@ jobs:
       TEST_DB_PASSWORD: root
       PHP_SOURCE_DIR: ../backend/php-api
       WEB_SOURCE_DIR: ../web-app
+      PHP_BIN: php
+      MYSQL_BIN: mysql
+      MYSQLDUMP_BIN: mysqldump
       HEADLESS: "true"
 
     steps:
@@ -119,11 +130,11 @@ jobs:
         with:
           php-version: "8.2"
           extensions: pdo_mysql, mysqli, mbstring, curl, json
+          tools: none
       - uses: browser-actions/setup-chrome@latest
 
       - name: Install Web & Testing Dependencies + Seed DB
         run: |
-          sudo apt-get update && sudo apt-get install -y mariadb-client
           npm --prefix web-app ci
           npm --prefix testing ci
           cp testing/.env.example testing/.env
@@ -149,12 +160,13 @@ jobs:
 
   android-appium-e2e:
     name: Android Appium UiAutomator2 Virtual Emulator E2E
-    runs-on: macos-14
-    timeout-minutes: 50
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
 
     env:
       RUN_ENVIRONMENT: github-actions
       ANDROID_DEVICE_NAME: auto
+      ANDROID_PLATFORM_VERSION: "14"
       ANDROID_APP_PATH: ../app/build/outputs/apk/debug/app-debug.apk
 
     steps:
@@ -166,6 +178,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+
+      - name: Enable KVM Acceleration for Android Emulator
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm || true
+          fi
 
       - name: Build Debug APK
         run: |
@@ -184,12 +202,14 @@ jobs:
         with:
           api-level: 34
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
             cd testing
             adb shell input keyevent 82 || true
+            adb shell wm dismiss-keyguard || true
+            adb shell settings put global window_animation_scale 0 || true
             npm run test:android || true
             npm run report
 
@@ -239,11 +259,12 @@ jobs:
           find ../artifacts -name "*.png" -path "*/android/*" -exec cp {} reports/screenshots/android/ \; || true
           npm run verify:coverage
           npm run report
+          test -f reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
 
       - name: Write E2E Excel Summary to GitHub Step Summary
         working-directory: testing
         run: |
-          node -e "const r=require('./reports/json/master-results.json'); console.log('## Momora AI E2E Test Report (Web + Android + Backend)\n- **Total**: '+r.totals.total+'\n- **Passed**: '+r.totals.passed+'\n- **Failed**: '+r.totals.failed+'\n- **Blocked**: '+r.totals.blocked+'\n- **Pass Rate**: '+r.totals.passPercentage+'%')" >> "$GITHUB_STEP_SUMMARY" || true
+          node -e "const r=require('./reports/json/master-results.json'); if(!r.totals || r.totals.executed===0) throw new Error('Consolidated E2E run executed zero test cases'); console.log('## Momora AI E2E Test Report (Web + Android + Backend)\n- **Total**: '+r.totals.total+'\n- **Executed**: '+r.totals.executed+'\n- **Passed**: '+r.totals.passed+'\n- **Failed**: '+r.totals.failed+'\n- **Blocked**: '+r.totals.blocked+'\n- **Pass Rate**: '+r.totals.passPercentage+'%')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Master E2E Excel & HTML Report Package
         uses: actions/upload-artifact@v4
