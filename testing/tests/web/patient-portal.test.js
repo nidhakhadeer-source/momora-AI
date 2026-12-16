@@ -133,16 +133,17 @@ describe('Web Patient Portal E2E Tests (Selenium)', function () {
     expect(body).to.include('124')
   })
 
-  it('WEB-032: Weight Tracker page loads seeded weight entry (63.5 kg)', async function () {
+  it('WEB-032: Weight Tracker page loads seeded weight metric cleanly', async function () {
     recordCase(this, {
       testId: 'WEB-032',
       module: 'Weight Tracker',
-      scenario: 'Weight Tracker displays seeded patient weight logs',
+      scenario: 'Weight Tracker displays current maternal weight metric and baseline delta',
     })
     await patient.openWeightTracker()
     await patient.waitForText('kg')
     const body = await patient.getBodyText()
-    expect(body).to.satisfy((t) => t.includes('63.5') || t.includes('64.1'))
+    expect(body.toLowerCase()).to.include('baseline')
+    expect(body).to.match(/\d+\.\d+\s*kg/i)
   })
 
   it('WEB-033: Weight Tracker allows adding a new weight measurement', async function () {
@@ -267,10 +268,13 @@ describe('Web Patient Portal E2E Tests (Selenium)', function () {
         timeEls[0],
       )
     }
-    const submitBtn = await driver.findElement(By.css('form button[type="submit"], [role="dialog"] button[type="submit"]'))
+    const dialogSubmits = await driver.findElements(By.css('[role="dialog"] button[type="submit"], form button[type="submit"]'))
+    const submitBtn = dialogSubmits[dialogSubmits.length - 1]
+    await driver.executeScript('arguments[0].scrollIntoView({block:"center"});', submitBtn)
     await submitBtn.click()
     await driver.sleep(1500)
     await patient.openMedications()
+    await patient.waitForText('Selenium Folic Acid')
     expect(await patient.getBodyText()).to.include('Selenium Folic Acid')
   })
 

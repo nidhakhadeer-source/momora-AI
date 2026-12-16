@@ -181,13 +181,41 @@ async function generateExcelReport() {
     r.getCell(1).font = { bold: true }
     if (kr[0].includes('Rate')) r.getCell(2).numFmt = '0.00%'
   })
+
+  execWs.addRow([])
+  const e2eHeader = execWs.addRow(['E2E Platform Layer', 'Total Cases', 'Passed', 'Failed / Blocked'])
+  styleHeaderRow(execWs, e2eHeader.number)
+  const e2eRows = [
+    [
+      'Web (Selenium + Axe WCAG)',
+      { formula: "COUNTIF('All Test Cases Master'!C2:C10000,\"Web\")" },
+      { formula: "COUNTIFS('All Test Cases Master'!C2:C10000,\"Web\",'All Test Cases Master'!K2:K10000,\"PASSED\")" },
+      { formula: "COUNTIFS('All Test Cases Master'!C2:C10000,\"Web\",'All Test Cases Master'!K2:K10000,\"FAILED\")+COUNTIFS('All Test Cases Master'!C2:C10000,\"Web\",'All Test Cases Master'!K2:K10000,\"BLOCKED\")" },
+    ],
+    [
+      'Android (Appium + ADB)',
+      { formula: "COUNTIF('All Test Cases Master'!C2:C10000,\"Android\")" },
+      { formula: "COUNTIFS('All Test Cases Master'!C2:C10000,\"Android\",'All Test Cases Master'!K2:K10000,\"PASSED\")" },
+      { formula: "COUNTIFS('All Test Cases Master'!C2:C10000,\"Android\",'All Test Cases Master'!K2:K10000,\"FAILED\")+COUNTIFS('All Test Cases Master'!C2:C10000,\"Android\",'All Test Cases Master'!K2:K10000,\"BLOCKED\")" },
+    ],
+    [
+      'Backend + Database + Cross-Platform + AI',
+      { formula: "COUNTIF('All Test Cases Master'!C2:C10000,\"Backend\")+COUNTIF('All Test Cases Master'!C2:C10000,\"Database\")+COUNTIF('All Test Cases Master'!C2:C10000,\"Cross-Platform\")+COUNTIF('All Test Cases Master'!C2:C10000,\"AI/ML\")" },
+      { formula: "COUNTIFS('All Test Cases Master'!C2:C10000,\"Backend\",'All Test Cases Master'!K2:K10000,\"PASSED\")+COUNTIFS('All Test Cases Master'!C2:C10000,\"Database\",'All Test Cases Master'!K2:K10000,\"PASSED\")+COUNTIFS('All Test Cases Master'!C2:C10000,\"Cross-Platform\",'All Test Cases Master'!K2:K10000,\"PASSED\")+COUNTIFS('All Test Cases Master'!C2:C10000,\"AI/ML\",'All Test Cases Master'!K2:K10000,\"PASSED\")" },
+      { formula: "COUNTIFS('All Test Cases Master'!C2:C10000,\"Backend\",'All Test Cases Master'!K2:K10000,\"FAILED\")+COUNTIFS('All Test Cases Master'!C2:C10000,\"Database\",'All Test Cases Master'!K2:K10000,\"FAILED\")+COUNTIFS('All Test Cases Master'!C2:C10000,\"Cross-Platform\",'All Test Cases Master'!K2:K10000,\"FAILED\")+COUNTIFS('All Test Cases Master'!C2:C10000,\"AI/ML\",'All Test Cases Master'!K2:K10000,\"FAILED\")" },
+    ],
+  ]
+  e2eRows.forEach((er) => {
+    const r = execWs.addRow(er)
+    r.getCell(1).font = { bold: true }
+  })
   autoSizeColumns(execWs, 16, 46)
 
   // Embed category stacked bar chart PNG
   try {
     const chartPng = renderCategoryStackedChartPng(master.byCategory)
     const imgId = wb.addImage({ buffer: chartPng, extension: 'png' })
-    execWs.addImage(imgId, { tl: { col: 0, row: 16 }, ext: { width: 620, height: Math.max(240, 48 + Object.keys(master.byCategory || {}).length * 26) } })
+    execWs.addImage(imgId, { tl: { col: 0, row: 23 }, ext: { width: 620, height: Math.max(240, 48 + Object.keys(master.byCategory || {}).length * 26) } })
   } catch {}
 
   // 2. Test Plan & Scope

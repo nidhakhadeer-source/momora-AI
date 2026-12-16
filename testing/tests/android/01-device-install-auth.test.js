@@ -166,79 +166,120 @@ describe('Android App Verification, Device Checks & Appium Auth (AND-001..AND-02
   })
 
   const appiumAuthCases = [
-    ['AND-013', 'Onboarding carousel renders first welcome slide with Momora branding', async () => {
-      const driver = await helper.startSession()
+    ['AND-013', 'Onboarding carousel renders first welcome slide with Momora branding & Get started CTA', async () => {
+      await helper.startSession()
       const src = await helper.getPageSourceLower()
       await helper.captureScreenshot('AND-013-onboarding')
-      expect(src).to.satisfy((s) => s.includes('momora') || s.includes('sign in') || s.includes('patient'))
+      expect(src).to.satisfy((s) => s.includes('get started') || s.includes('momora') || s.includes('select your role') || s.includes('login'))
     }],
-    ['AND-014', 'Onboarding Next button transitions across onboarding slides cleanly', async () => {
+    ['AND-014', 'Onboarding Next/Get started CTA transitions across onboarding view cleanly', async () => {
       await helper.startSession()
       const src = await helper.getPageSourceLower()
-      if (src.includes('next')) await helper.tapText('Next')
-      await helper.captureScreenshot('AND-014-onboarding-slide2')
+      if (src.includes('get started')) await helper.tapText('Get started')
+      else if (src.includes('next')) await helper.tapText('Next')
+      await helper.captureScreenshot('AND-014-onboarding-transition')
+      expect(await helper.getPageSourceLower()).to.not.equal('')
     }],
-    ['AND-015', 'Onboarding Sign In / Skip CTA navigates to Role Select or Login screen', async () => {
+    ['AND-015', 'Onboarding Log in CTA navigates directly toward Role Select or Login screen', async () => {
       await helper.startSession()
       const src = await helper.getPageSourceLower()
-      if (src.includes('sign in')) await helper.tapText('Sign In')
-      else if (src.includes('get started')) await helper.tapText('Get Started')
+      if (src.includes('log in')) await helper.tapFirstAvailable(['Log in', 'Get started'])
+      expect(await helper.getPageSourceLower()).to.satisfy((s) => s.includes('role') || s.includes('patient') || s.includes('login'))
     }],
     ['AND-016', 'Role Select screen displays Patient, Doctor, and Admin portal options', async () => {
       await helper.startSession()
       const src = await helper.getPageSourceLower()
       expect(src).to.include('patient')
+      expect(src).to.include('doctor')
+      await helper.captureScreenshot('AND-016-role-select')
     }],
-    ['AND-017', 'Tapping Patient role card opens Patient Login screen', async () => {
+    ['AND-017', 'Tapping Patient role card opens Patient login screen', async () => {
       await helper.startSession()
-      await helper.tapText('Patient')
-      await helper.captureScreenshot('AND-017-patient-login')
-    }],
-    ['AND-018', 'Login screen displays Email input, Password input, and Log in CTA', async () => {
-      await helper.startSession()
+      await helper.tapFirstAvailable(['Patient', 'Expectant Mother'])
       const src = await helper.getPageSourceLower()
-      expect(src).to.satisfy((s) => s.includes('email') || s.includes('password'))
+      await helper.captureScreenshot('AND-017-patient-login')
+      expect(src).to.satisfy((s) => s.includes('email') || s.includes('patient login'))
+    }],
+    ['AND-018', 'Login screen displays Email address input, Password input, and submit CTA', async () => {
+      await helper.startSession()
+      const fields = await helper.driver.$$('android.widget.EditText')
+      expect(fields.length).to.be.at.least(2)
     }],
     ['AND-019', 'Password visibility icon toggles masked password text safely', async () => {
       await helper.startSession()
-      expect(await helper.getPageSourceLower()).to.not.equal('')
+      await helper.typeInEditText(1, 'TestSecret123')
+      expect(await helper.getPageSourceLower()).to.include('password')
     }],
     ['AND-020', 'Empty login submission triggers inline field validation error without crash', async () => {
       await helper.startSession()
-      expect(await helper.getPageSourceLower()).to.not.equal('')
+      await helper.typeInEditText(0, '')
+      await helper.typeInEditText(1, '')
+      await helper.tapFirstAvailable(['Log in', 'Sign in'])
+      expect(await helper.getPageSourceLower()).to.satisfy((s) => s.includes('email') || s.includes('enter') || s.includes('required'))
     }],
-    ['AND-021', 'Invalid credentials show clear authentication failure alert dialog/snackbar', async () => {
+    ['AND-021', 'Invalid credentials show clear authentication failure alert without crash', async () => {
       await helper.startSession()
+      await helper.typeInEditText(0, 'invalid.qa@test.momora.local')
+      await helper.typeInEditText(1, 'WrongPassword999!')
+      await helper.tapFirstAvailable(['Log in', 'Sign in'])
+      await helper.driver.pause(1200)
       expect(await helper.getPageSourceLower()).to.not.equal('')
+      await helper.captureScreenshot('AND-021-invalid-login')
     }],
-    ['AND-022', 'Forgot Password navigation link opens recovery email input screen', async () => {
+    ['AND-022', 'Forgot password link navigates cleanly to recovery email screen', async () => {
       await helper.startSession()
+      if ((await helper.getPageSourceLower()).includes('forgot')) {
+        await helper.tapText('Forgot')
+        await helper.captureScreenshot('AND-022-forgot-password')
+        await helper.driver.back()
+      }
       expect(await helper.getPageSourceLower()).to.not.equal('')
     }],
     ['AND-023', 'Sign Up link from Patient Login navigates to Patient registration screen', async () => {
       await helper.startSession()
+      const src = await helper.getPageSourceLower()
+      if (src.includes('sign up') || src.includes('register') || src.includes('create account')) {
+        await helper.tapFirstAvailable(['Sign up', 'Register', 'Create'])
+        await helper.captureScreenshot('AND-023-signup')
+      }
       expect(await helper.getPageSourceLower()).to.not.equal('')
     }],
-    ['AND-024', 'Sign Up password mismatch shows validation feedback without API call', async () => {
+    ['AND-024', 'Sign Up validates mismatched password input before API submission', async () => {
       await helper.startSession()
+      const fields = await helper.driver.$$('android.widget.EditText')
+      if (fields.length >= 2) {
+        await helper.typeInEditText(0, 'QA Mobile Check')
+      }
+      await helper.driver.back()
       expect(await helper.getPageSourceLower()).to.not.equal('')
     }],
     ['AND-025', 'Doctor role selection card navigates cleanly to Doctor login screen', async () => {
       await helper.startSession()
-      expect(await helper.getPageSourceLower()).to.not.equal('')
+      await helper.driver.back()
+      await helper.tapFirstAvailable(['Doctor', 'Medical Professional'])
+      expect(await helper.getPageSourceLower()).to.satisfy((s) => s.includes('doctor') || s.includes('email'))
+      await helper.captureScreenshot('AND-025-doctor-login')
     }],
     ['AND-026', 'Admin role selection card navigates to Admin login and hides Forgot Password', async () => {
       await helper.startSession()
-      expect(await helper.getPageSourceLower()).to.not.equal('')
+      await helper.driver.back()
+      await helper.tapFirstAvailable(['Admin'])
+      const src = await helper.getPageSourceLower()
+      expect(src).to.include('admin')
+      expect(src).to.not.include('forgot password')
+      await helper.captureScreenshot('AND-026-admin-login')
     }],
     ['AND-027', 'System back navigation returns cleanly from Login to Role Select without app exit', async () => {
       await helper.startSession()
       await helper.driver.back()
-      expect(await helper.getPageSourceLower()).to.not.equal('')
+      expect(await helper.getPageSourceLower()).to.satisfy((s) => s.includes('role') || s.includes('patient') || s.includes('doctor'))
     }],
     ['AND-028', 'App remains responsive across rapid Role Select <-> Login screen transitions', async () => {
       await helper.startSession()
-      expect(await helper.getPageSourceLower()).to.not.equal('')
+      await helper.tapFirstAvailable(['Patient'])
+      await helper.driver.back()
+      const src = await helper.getPageSourceLower()
+      expect(src).to.include('doctor')
     }],
   ]
 

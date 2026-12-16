@@ -24,18 +24,34 @@ class AndroidDriverHelper {
     this.driver = null
   }
 
+  getConnectedDevices() {
+    try {
+      const out = execFileSync(this.adbBin, ['devices'], { encoding: 'utf8', timeout: 6000 })
+      return out
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.endsWith('\tdevice'))
+        .map((l) => l.split(/\s+/)[0])
+    } catch {
+      return []
+    }
+  }
+
+  resolveTargetUdid() {
+    const connected = this.getConnectedDevices()
+    if (connected.length === 0) return null
+    if (this.udid && this.udid !== 'auto' && connected.includes(this.udid)) return this.udid
+    return connected[0]
+  }
+
   adb(args, timeoutMs = 15000) {
-    const fullArgs = this.udid ? ['-s', this.udid, ...args] : args
+    const target = this.resolveTargetUdid() || this.udid
+    const fullArgs = target ? ['-s', target, ...args] : args
     return execFileSync(this.adbBin, fullArgs, { encoding: 'utf8', timeout: timeoutMs })
   }
 
   isDeviceConnected() {
-    try {
-      const out = execFileSync(this.adbBin, ['devices'], { encoding: 'utf8', timeout: 6000 })
-      return out.split(/\r?\n/).some((line) => line.trim().endsWith('\tdevice') || line.includes(`${this.udid}\tdevice`))
-    } catch {
-      return false
-    }
+    return this.resolveTargetUdid() !== null
   }
 
   isKeyguardShowing() {
@@ -48,9 +64,11 @@ class AndroidDriverHelper {
   }
 
   requireUnlockedUi() {
-    if (!this.isDeviceConnected()) {
-      throw new Error(`[BLOCKED] Android device "${this.udid}" is not connected via ADB.`)
+    const target = this.resolveTargetUdid()
+    if (!target) {
+      throw new Error(`[BLOCKED] Android device "${this.udid}" (or any emulator) is not connected via ADB.`)
     }
+    this.udid = target
     if (this.isKeyguardShowing()) {
       throw new Error(
         `[BLOCKED] Physical device ${this.udid} keyguard screen lock is active (isKeyguardShowing=true); unlock device or run on unlocked CI emulator.`,
@@ -76,7 +94,6 @@ class AndroidDriverHelper {
       'appium:newCommandTimeout': 120,
       'appium:uiautomator2ServerInstallTimeout': 60000,
     }
-    // On CI emulator where APK is not yet installed, provide app path
     try {
       const pkgCheck = this.adb(['shell', 'pm', 'path', config.androidPackage])
       if (!pkgCheck.includes('package:') && fs.existsSync(config.androidAppPath)) {
@@ -106,11 +123,6 @@ class AndroidDriverHelper {
     return this.driver.$(sel)
   }
 
-  async findByDescContains(text) {
-    const sel = `android=new UiSelector().descriptionContains("${text.replace(/"/g, '\\"')}")`
-    return this.driver.$(sel)
-  }
-
   async waitForVisibleText(text, timeoutMs = 10000) {
     const el = await this.findByTextContains(text)
     await el.waitForDisplayed({ timeout: timeoutMs })
@@ -120,7 +132,34 @@ class AndroidDriverHelper {
   async tapText(text, timeoutMs = 10000) {
     const el = await this.waitForVisibleText(text, timeoutMs)
     await el.click()
+    await this.driver.pause(400)
     return el
+  }
+
+  async tapFirstAvailable(candidates, timeoutMs = 4000) {
+    for (const c of candidates) {
+      try {
+        const el = await this.findByTextContains(c)
+        if (await el.isDisplayed()) {
+          await el.click()
+          await this.driver.pause(400)
+          return c
+        }
+      } catch {}
+    }
+    const fallback = await this.waitForVisibleText(candidates[0], timeoutMs)
+    await fallback.click()
+    return candidates[0]
+  }
+
+  async typeInEditText(index, value) {
+    const fields = await this.driver.$$('android.widget.EditText')
+    if (!fields || fields.length <= index) {
+      throw new Error(`Expected EditText at index ${index}, found ${fields ? fields.length : 0}`)
+    }
+    await fields[index].click()
+    await fields[index].clearValue().catch(() => {})
+    await fields[index].setValue(String(value))
   }
 
   async scrollDownOnce() {

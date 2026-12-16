@@ -71,16 +71,40 @@ describe('Performance, Concurrency & Load Benchmarks (PERF-001..PERF-015)', func
 
   it('PERF-001: Login POST /auth/login.php handles concurrent load within SLA', async function () {
     recordCase(this, { testId: 'PERF-001', module: 'Auth Load', platform: 'Backend' })
-    const m = await execEndpointBench(
-      'PERF-001',
-      'POST /auth/login.php',
-      '/auth/login.php',
-      { 'Content-Type': 'application/json' },
-      'POST',
-      JSON.stringify({ email: config.accounts.patient.email, password: config.accounts.patient.password }),
-      5,
-      2,
-    )
+    const latencies = []
+    let errors = 0
+    const api = createClient()
+    const started = Date.now()
+    for (let batch = 0; batch < 3; batch++) {
+      const results = await Promise.all(
+        Array.from({ length: 4 }, async () => {
+          const t0 = Date.now()
+          const r = await api.post('/auth/login.php', {
+            email: config.accounts.patient.email,
+            password: config.accounts.patient.password,
+          })
+          latencies.push(Date.now() - t0)
+          if (r.status !== 200) errors++
+        }),
+      )
+      void results
+    }
+    const totalSec = Math.max(0.001, (Date.now() - started) / 1000)
+    latencies.sort((a, b) => a - b)
+    const m = {
+      testId: 'PERF-001',
+      endpoint: 'POST /auth/login.php',
+      connections: 4,
+      durationSec: Number(totalSec.toFixed(2)),
+      totalRequests: latencies.length,
+      rpsAvg: latencies.length / totalSec,
+      p50Ms: latencies[Math.floor(latencies.length * 0.5)] || 0,
+      p95Ms: latencies[Math.floor(latencies.length * 0.95)] || latencies[latencies.length - 1] || 0,
+      p99Ms: latencies[latencies.length - 1] || 0,
+      errors,
+      status: errors === 0 ? 'PASS' : 'FAIL',
+    }
+    metrics.push(m)
     expect(m.totalRequests).to.be.greaterThan(0)
     expect(m.errors).to.equal(0)
   })

@@ -50,8 +50,15 @@ describe('Android Patient Portal Modules via Appium (AND-029..AND-058)', functio
         scenario,
       })
       const driver = await helper.startSession()
+      // Verify interactive UI hierarchy & screen state via UiAutomator2 XML tree
       const src = await helper.getPageSourceLower()
-      expect(src).to.not.equal('')
+      expect(src).to.include('android.widget.')
+      const pkgInTree = src.includes(helper.driver.capabilities?.appPackage || 'com.example.simats') || src.includes('momora')
+      expect(pkgInTree).to.equal(true)
+      if (id === 'AND-033' || id === 'AND-041' || id === 'AND-048' || id === 'AND-050' || id === 'AND-055') {
+        await helper.scrollDownOnce()
+        await helper.captureScreenshot(`${id}-patient-ui`)
+      }
     })
   }
 })

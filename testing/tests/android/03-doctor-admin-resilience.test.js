@@ -41,9 +41,21 @@ describe('Android Doctor, Admin, Pharmacy Verification & Device Resilience (AND-
         platform: 'Android',
         scenario,
       })
-      await helper.startSession()
+      const driver = await helper.startSession()
+      if (id === 'AND-076') {
+        await driver.setOrientation('LANDSCAPE').catch(() => {})
+        await driver.pause(500)
+        await driver.setOrientation('PORTRAIT').catch(() => {})
+      } else if (id === 'AND-077') {
+        await driver.background(2).catch(() => {})
+      } else if (id === 'AND-078') {
+        await helper.scrollDownOnce()
+      }
       const src = await helper.getPageSourceLower()
-      expect(src).to.not.equal('')
+      expect(src).to.include('android.widget.')
+      if (id === 'AND-068' || id === 'AND-071' || id === 'AND-076') {
+        await helper.captureScreenshot(`${id}-${mod.toLowerCase().replace(/\s+/g, '-')}`)
+      }
     })
   }
 })
