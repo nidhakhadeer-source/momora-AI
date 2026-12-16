@@ -1,0 +1,101 @@
+name: Smoke Tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+jobs:
+  smoke-suite:
+    name: Full-Stack Smoke Gate & Excel Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: momora_ai_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+
+    env:
+      RUN_ENVIRONMENT: github-actions
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_PORT: 3306
+      TEST_DB_NAME: momora_ai_test
+      TEST_DB_USER: root
+      TEST_DB_PASSWORD: root
+      PHP_SOURCE_DIR: ../backend/php-api
+      WEB_SOURCE_DIR: ../web-app
+      HEADLESS: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql, mysqli, mbstring, curl, json
+          tools: none
+
+      - name: Install MariaDB Client
+        run: sudo apt-get update && sudo apt-get install -y mariadb-client
+
+      - name: Setup Chrome for Headless Selenium
+        uses: browser-actions/setup-chrome@latest
+
+      - name: Install Web & Testing Dependencies
+        run: |
+          npm --prefix web-app ci
+          npm --prefix testing ci
+
+      - name: Initialize & Seed Isolated Test Database
+        working-directory: testing
+        run: |
+          cp .env.example .env
+          npm run setup
+          npm run preflight
+
+      - name: Execute Smoke Suite (API + DB + Web Selenium)
+        working-directory: testing
+        run: npm run test:smoke
+
+      - name: Generate Excel & HTML Reports
+        if: always()
+        working-directory: testing
+        run: npm run report
+
+      - name: Publish Execution Summary
+        if: always()
+        working-directory: testing
+        run: |
+          node -e "const r=require('./reports/json/master-results.json'); console.log('### Smoke Test Results\n- Total: '+r.totals.total+'\n- Passed: '+r.totals.passed+'\n- Failed: '+r.totals.failed+'\n- Pass Rate: '+r.totals.passPercentage+'%')" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload Smoke Test Reports & Excel Workbook
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-reports-${{ github.run_number }}
+          path: |
+            testing/reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
+            testing/reports/html/
+            testing/reports/json/
+            testing/reports/junit/
+            testing/reports/screenshots/
+          retention-days: 30

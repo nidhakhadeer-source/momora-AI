@@ -1,0 +1,199 @@
+name: Full Regression & Master Excel Suite
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+jobs:
+  full-linux-regression:
+    name: All Backend, DB, Web, Security, Perf, AI & Accessibility Suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: momora_ai_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+
+    env:
+      RUN_ENVIRONMENT: github-actions
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_PORT: 3306
+      TEST_DB_NAME: momora_ai_test
+      TEST_DB_USER: root
+      TEST_DB_PASSWORD: root
+      PHP_SOURCE_DIR: ../backend/php-api
+      WEB_SOURCE_DIR: ../web-app
+      HEADLESS: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql, mysqli, mbstring, curl, json
+      - uses: browser-actions/setup-chrome@latest
+
+      - name: Install Dependencies & Setup Isolated Database
+        run: |
+          sudo apt-get update && sudo apt-get install -y mariadb-client
+          npm --prefix web-app ci
+          npm --prefix testing ci
+          cp testing/.env.example testing/.env
+          npm --prefix testing run setup
+          npm --prefix testing run verify:coverage
+
+      - name: Execute Non-Android Regression Suites (Continue on Failures to Capture Full Matrix)
+        working-directory: testing
+        run: |
+          npm run test:database || true
+          npm run test:api || true
+          npm run test:auth || true
+          npm run test:validation || true
+          npm run test:integration || true
+          npm run test:security || true
+          npm run test:reliability || true
+          npm run test:ai || true
+          npm run test:performance || true
+          npm run test:accessibility || true
+          npm run test:web || true
+
+      - name: Build Consolidated Master Excel & HTML Reports
+        if: always()
+        working-directory: testing
+        run: npm run report
+
+      - name: Upload Linux Suites JSON for Consolidation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-suite-results-${{ github.run_number }}
+          path: |
+            testing/reports/json/
+            testing/reports/performance/
+            testing/reports/security/
+            testing/reports/screenshots/
+            testing/reports/logs/
+            testing/reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
+            testing/reports/html/
+            testing/reports/junit/
+          retention-days: 30
+
+  virtual-android-regression:
+    name: Virtual Android Emulator Appium Regression
+    runs-on: macos-14
+    timeout-minutes: 55
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Assemble Debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Install Testing & Appium Driver
+        working-directory: testing
+        run: |
+          cp .env.example .env
+          npm ci
+          APPIUM_HOME="$PWD/.appium" npx appium driver install uiautomator2 || true
+
+      - name: Run Appium on Virtual Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            cd testing
+            adb shell input keyevent 82 || true
+            npm run test:android || true
+
+      - name: Generate Android Suite Excel
+        if: always()
+        working-directory: testing
+        run: npm run report
+
+      - name: Upload Android Suite JSON & Excel
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-suite-results-${{ github.run_number }}
+          path: |
+            testing/reports/json/suites/android.json
+            testing/reports/screenshots/android/
+            testing/reports/logs/
+            testing/reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
+          retention-days: 30
+
+  master-excel-consolidation:
+    name: Merge All Suites & Generate Master Excel Report
+    needs: [full-linux-regression, virtual-android-regression]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Reporting Tools
+        working-directory: testing
+        run: |
+          cp .env.example .env
+          npm ci
+
+      - name: Download All Suite Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+
+      - name: Merge Suite JSONs & Build Master Excel Workbook
+        working-directory: testing
+        run: |
+          mkdir -p reports/json/suites reports/performance reports/security
+          find ../downloaded-artifacts -name "*.json" -path "*/suites/*" -exec cp {} reports/json/suites/ \; || true
+          find ../downloaded-artifacts -name "perf-metrics.json" -exec cp {} reports/performance/ \; || true
+          find ../downloaded-artifacts -name "security-findings.json" -exec cp {} reports/security/ \; || true
+          npm run report
+
+      - name: Publish Step Summary
+        working-directory: testing
+        run: |
+          node -e "const r=require('./reports/json/master-results.json'); console.log('## Momora AI CI Regression Master Summary\n- **Total Cases**: '+r.totals.total+'\n- **Passed**: '+r.totals.passed+'\n- **Failed**: '+r.totals.failed+'\n- **Blocked**: '+r.totals.blocked+'\n- **Pass Rate**: '+r.totals.passPercentage+'%')" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload Final Master Excel & HTML Package
+        uses: actions/upload-artifact@v4
+        with:
+          name: MASTER-MOMORA-QA-REPORT-${{ github.run_number }}
+          path: |
+            testing/reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
+            testing/reports/html/
+            testing/reports/json/master-results.json
+            testing/reports/junit/test-results.xml
+            testing/documentation/DEFECT_REPORT.md
+          retention-days: 90

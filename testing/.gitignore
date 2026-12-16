@@ -1,0 +1,8 @@
+node_modules/
+.env
+.appium/
+.tmp-backend/
+.tmp-web/
+reports/
+!reports/.gitkeep
+*.log

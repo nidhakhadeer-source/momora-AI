@@ -1,0 +1,88 @@
+name: Web Selenium Tests
+
+on:
+  push:
+    branches: [main, develop]
+    paths: ["web-app/**", "testing/**"]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+jobs:
+  web-selenium-e2e:
+    name: Headless Chrome Selenium + Axe WCAG Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: momora_ai_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+
+    env:
+      RUN_ENVIRONMENT: github-actions
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_PORT: 3306
+      TEST_DB_NAME: momora_ai_test
+      TEST_DB_USER: root
+      TEST_DB_PASSWORD: root
+      PHP_SOURCE_DIR: ../backend/php-api
+      WEB_SOURCE_DIR: ../web-app
+      HEADLESS: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql, mysqli, mbstring, curl, json
+      - uses: browser-actions/setup-chrome@latest
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y mariadb-client
+          npm --prefix web-app ci
+          npm --prefix testing ci
+
+      - name: Setup Isolated DB & Seed
+        working-directory: testing
+        run: |
+          cp .env.example .env
+          npm run setup
+
+      - name: Run Selenium Web Functional & Accessibility Suites
+        working-directory: testing
+        run: |
+          npm run test:web
+          npm run test:accessibility
+
+      - name: Generate Excel & HTML Reports
+        if: always()
+        working-directory: testing
+        run: npm run report
+
+      - name: Upload Web Selenium & Excel Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-selenium-reports-${{ github.run_number }}
+          path: |
+            testing/reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
+            testing/reports/html/
+            testing/reports/json/
+            testing/reports/junit/
+            testing/reports/screenshots/web/
+            testing/reports/logs/
+          retention-days: 30

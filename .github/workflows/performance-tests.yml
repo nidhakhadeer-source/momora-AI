@@ -1,0 +1,77 @@
+name: Performance Tests
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 0"
+
+jobs:
+  autocannon-benchmarks:
+    name: API, Database & SPA Concurrency Benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: momora_ai_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+
+    env:
+      RUN_ENVIRONMENT: github-actions
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_PORT: 3306
+      TEST_DB_NAME: momora_ai_test
+      TEST_DB_USER: root
+      TEST_DB_PASSWORD: root
+      PHP_SOURCE_DIR: ../backend/php-api
+      WEB_SOURCE_DIR: ../web-app
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql, mysqli, mbstring, curl, json
+
+      - name: Setup Web, Testing & Isolated Database
+        run: |
+          sudo apt-get update && sudo apt-get install -y mariadb-client
+          npm --prefix web-app ci
+          npm --prefix testing ci
+          cp testing/.env.example testing/.env
+          npm --prefix testing run setup
+
+      - name: Start Isolated Vite Web Server & Run Autocannon Suite
+        working-directory: testing
+        run: |
+          nohup npm --prefix ../web-app run dev -- --host 127.0.0.1 --port 5175 --strictPort > vite-perf.log 2>&1 &
+          sleep 4
+          npm run test:performance
+
+      - name: Generate Excel Performance Workbook
+        if: always()
+        working-directory: testing
+        run: npm run report
+
+      - name: Upload Performance Metrics & Excel Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-reports-${{ github.run_number }}
+          path: |
+            testing/reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
+            testing/reports/performance/
+            testing/reports/json/
+          retention-days: 30

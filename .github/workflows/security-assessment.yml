@@ -1,0 +1,78 @@
+name: Security Assessment
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  security-checks:
+    name: Defensive AppSec Checks & Secret Hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: momora_ai_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+
+    env:
+      RUN_ENVIRONMENT: github-actions
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_PORT: 3306
+      TEST_DB_NAME: momora_ai_test
+      TEST_DB_USER: root
+      TEST_DB_PASSWORD: root
+      PHP_SOURCE_DIR: ../backend/php-api
+      WEB_SOURCE_DIR: ../web-app
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql, mysqli, mbstring, curl, json
+
+      - name: Install Dependencies & Isolated DB
+        run: |
+          sudo apt-get update && sudo apt-get install -y mariadb-client
+          npm --prefix testing ci
+          cp testing/.env.example testing/.env
+          npm --prefix testing run setup
+
+      - name: Run Security Assessment Suite & Dependency Audit
+        working-directory: testing
+        run: |
+          npm run test:security
+          npm --prefix ../web-app audit --audit-level=high || true
+
+      - name: Generate Excel & Security Reports
+        if: always()
+        working-directory: testing
+        run: npm run report
+
+      - name: Upload Security & Excel Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-assessment-reports-${{ github.run_number }}
+          path: |
+            testing/reports/excel/MASTER_SOFTWARE_TEST_REPORT.xlsx
+            testing/reports/security/
+            testing/reports/html/
+            testing/reports/json/
+          retention-days: 30

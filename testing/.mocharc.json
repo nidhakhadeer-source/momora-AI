@@ -1,0 +1,8 @@
+{
+  "timeout": 45000,
+  "ui": "bdd",
+  "color": true,
+  "require": ["./utilities/mocha-setup.js"],
+  "reporter": "spec",
+  "exit": true
+}
