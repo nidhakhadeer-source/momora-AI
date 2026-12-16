@@ -1,7 +1,0 @@
-export { AddDoctorPage } from './AddDoctorPage'
-export { AdminDashboardPage } from './AdminDashboardPage'
-export { AdminDoctorsPage } from './AdminDoctorsPage'
-export { AdminPatientsPage } from './AdminPatientsPage'
-export { AdminProfilePage } from './AdminProfilePage'
-export { AdminSettingsPage } from './AdminSettingsPage'
-export { PharmacyVerificationPage } from './PharmacyVerificationPage'
